@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>길치 실사 3D 길안내 (시험판)</title>
+<link href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet"
+  integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"
+  integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous"></script>
+<!-- 브이월드(국토교통부) 실사 3D 지도. 인증키는 https://gilchi-map.pages.dev 에서만 작동해요 -->
+<script src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=40A6ABB5-DD26-40AF-88C1-B69575B40B20"></script>
+<script src="models/avatar_m.js"></script>   <!-- 1 = 1m, 키 1.7m (blender/prep_avatar_m.py) -->
+<style>
+  * { box-sizing: border-box; }
+  :root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9ab; touch-action: none;
+    -webkit-user-select: none; user-select: none; font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+  #vmap { position: absolute; inset: 0; }
+  #pad { position: absolute; inset: 0; z-index: 2; }
+  #loading { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: #dfe3e8; color: #3c4043; font-size: 15px; }
+  #loading.hide { display: none; }
+
+  #top { position: absolute; z-index: 4; left: 12px; right: 12px; top: calc(12px + var(--st)); max-width: 520px; }
+  #sbox { display: flex; align-items: center; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+  #q { flex: 1; min-width: 0; border: 0; padding: 13px 16px; font: 500 16px system-ui, 'Malgun Gothic', sans-serif; outline: none; background: none; color: #202124; }
+  #sbox button { border: 0; background: none; color: #1a73e8; font: 700 15px system-ui, 'Malgun Gothic', sans-serif; padding: 0 16px; height: 46px; cursor: pointer; }
+  #results { list-style: none; margin: 6px 0 0; padding: 4px 0; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); max-height: 240px; overflow: auto; }
+  #results:empty { display: none; }
+  #results li { padding: 10px 16px; font-size: 14px; color: #202124; cursor: pointer; }
+  #results li + li { border-top: 1px solid #eee; }
+  #results li small { color: #70757a; display: block; font-size: 12px; margin-top: 2px; }
+  #guide { margin-top: 8px; display: none; align-items: center; gap: 14px; background: rgba(32,33,36,.88); color: #fff; border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.25); padding: 12px 16px; }
+  #guide.show { display: flex; }
+  #gArrow { font: 700 30px/1 system-ui, sans-serif; width: 36px; text-align: center; }
+  #gMain { font: 700 18px/1.25 system-ui, 'Malgun Gothic', sans-serif; }
+  #gSub { font-size: 13px; color: #c8cbd0; margin-top: 3px; }
+
+  #radar { position: absolute; z-index: 3; left: 14px; bottom: calc(16px + var(--sb)); width: 168px; height: 112px; border-radius: 10px;
+    overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #e8e4dc; pointer-events: none; opacity: .93; }
+  #mini { position: absolute; inset: -60px; }
+  #me { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; border-left: 6px solid transparent; border-right: 6px solid transparent;
+    border-bottom: 14px solid #fff; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); transform-origin: 50% 66%; margin: -9px 0 0 -6px; }
+  #ui { position: absolute; z-index: 3; right: 14px; bottom: calc(70px + var(--sb)); display: flex; flex-direction: column; gap: 10px; }
+  #ui button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    color: #3c4043; padding: 0; cursor: pointer; display: grid; place-items: center; }
+  #ui button svg { width: 24px; height: 24px; fill: currentColor; }
+  #ui button.on { color: #1a73e8; }
+  #ui button:disabled { opacity: .45; }
+  #street { position: absolute; z-index: 3; right: 16px; bottom: calc(20px + var(--sb)); max-width: 55%; text-align: right; color: #fff;
+    font: 600 16px/1.2 system-ui, 'Malgun Gothic', sans-serif; text-shadow: 0 1px 4px rgba(0,0,0,.7); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="vmap"></div>
+<div id="pad"></div>
+<div id="loading">실사 3D 지도를 불러오는 중…</div>
+<div id="top">
+  <form id="sbox"><input id="q" placeholder="어디로 가요?" autocomplete="off" enterkeyhint="search"><button>찾기</button></form>
+  <ul id="results"></ul>
+  <div id="guide"><div id="gArrow">↑</div><div><div id="gMain"></div><div id="gSub"></div></div></div>
+</div>
+<div id="radar"><div id="mini"></div><div id="me"></div></div>
+<div id="ui">
+  <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
+  <button id="bSim" disabled title="미리 걷기"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+</div>
+<div id="street"></div>
+<script>
+'use strict';
+/* =========================================================
+   실사 3D 길안내 시험판
+   - 지도: 브이월드 3D (국토교통부, 실제 건물 사진을 입힌 3D 모델) — 엔진은 Cesium
+   - 시점: GTA6처럼 내 뒤 조금 위에서 거의 수평으로
+   - 나: Blender로 정리한 사람 모델 (키 1.7m), 모든 크기는 실제 미터
+   ========================================================= */
+const E = id => document.getElementById(id);   // ($ 는 브이월드가 쓰는 jQuery라 다른 이름)
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const angDiff = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+const angleLerp = (a, b, t) => a + angDiff(a, b) * t;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function offsetLL(p, b, m) { return [p[0] + m * Math.sin(rad(b)) / (111320 * Math.cos(rad(p[1]))), p[1] + m * Math.cos(rad(b)) / 111320]; }
+function dist(a, b) { return Math.hypot((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1]) * 111320; }
+function bearing(a, b) { return (deg(Math.atan2((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1])) + 360) % 360; }
+
+const params = new URLSearchParams(location.search);
+/* ---- 실제 크기 (미터) ---- */
+const PERSON_H = 1.7;            // 내 키
+const WALK = 1.4, SIM = 4;       // 걷기·미리 걷기 속도 (m/s)
+const TH = 2.3;                  // 카메라가 도는 중심 높이 (머리 위 → 내가 화면 아래쪽에)
+const D_MIN = 2.2, D_MAX = 15, P_MIN = 60, P_MAX = 100;
+const ROUTE_W = 1.2;             // 바닥 안내선 폭
+const MODEL_YAW = +(params.get('yaw') ?? -90);   // 모델 앞 방향 보정(도)
+
+const at = params.get('at');
+const hero = { pos: at ? at.split(',').map(Number).reverse() : [126.97790, 37.56570], h: 0, spd: 0, ground: null };
+const cam = { yaw: 0, p: 84, d: 4.6, dNow: 4.6 };
+const keys = {};
+let follow = false, gps = null, watchId = null, lastOrbit = -1e9;
+let route = null, sim = false, along = 0, dest = null;
+let viewer = null, C = null, heroModel = null, routeEnt = null, destEnt = null, anim = '';
+
+/* ---------------- 브이월드 3D 지도 시작 ---------------- */
+const vmap = new vw.Map();
+vmap.setOption({
+  mapId: 'vmap',
+  initPosition: new vw.CameraPosition(new vw.CoordZ(hero.pos[0], hero.pos[1], 400), new vw.Direction(0, -45, 0)),
+  logo: true, navigation: false
+});
+try { vmap.start(); } catch (e) { console.error('vw start', e && e.stack); }
+const waitViewer = setInterval(() => {
+  if (!window.ws3d?.viewer) return;
+  clearInterval(waitViewer);
+  viewer = ws3d.viewer; C = window.Cesium || ws3d.common;
+  const ssc = viewer.scene.screenSpaceCameraController; ssc.enableInputs = false;   // 카메라는 내가 직접 움직여요
+  viewer.camera.frustum.near = 0.2;
+  viewer.scene.preRender.addEventListener(frame);
+  loadHero();
+  setTimeout(() => E('loading').classList.add('hide'), 1500);
+}, 100);
+
+/* ---------------- 나: 사람 모델 ---------------- */
+async function loadHero() {
+  if (!window.PERSON_GLB_M) return;
+  const bin = Uint8Array.from(atob(window.PERSON_GLB_M), c => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bin], { type: 'model/gltf-binary' }));
+  const opt = { url, scale: 1,   /* 모델이 이미 실제 키 1.7m */ minimumPixelSize: 0, modelMatrix: heroMatrix() };
+  try {
+    heroModel = C.Model.fromGltfAsync ? await C.Model.fromGltfAsync(opt) : C.Model.fromGltf(opt);
+    viewer.scene.primitives.add(heroModel);
+    const ready = () => setAnim('Idle');
+    if (heroModel.readyEvent) heroModel.readyEvent.addEventListener(ready); else heroModel.readyPromise?.then(ready);
+  } catch (e) { console.error('사람 모델을 못 불러왔어요', e); }
+}
+function setAnim(name) {
+  if (!heroModel || anim === name) return;
+  try {
+    heroModel.activeAnimations.removeAll();
+    heroModel.activeAnimations.add({ name, loop: C.ModelAnimationLoop.REPEAT, multiplier: name === 'Walk' ? Math.max(0.7, hero.spd / WALK) : 1 });
+    anim = name;
+  } catch { }
+}
+// 발밑 높이 = 지형 높이 (사진 3D 표면을 재는 sampleHeight는 건물 불러오기를 막아서 쓰지 않음)
+function groundAt(ll) { return viewer.scene.globe.getHeight(C.Cartographic.fromDegrees(ll[0], ll[1])) ?? null; }
+// 카메라와 나 사이에 건물이 있으면 카메라를 당김: 화면에서 내 머리 자리의 깊이를 읽어, 나보다 가까이에 뭔가 있으면 가려진 것
+function blocked(G) {
+  try {
+    const head = C.Cartesian3.fromDegrees(hero.pos[0], hero.pos[1], G + 1.5);
+    const win = C.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, head); if (!win) return false;
+    const hit = viewer.scene.pickPosition(win); if (!hit) return false;
+    const cp = viewer.camera.positionWC;
+    return C.Cartesian3.distance(cp, hit) < C.Cartesian3.distance(cp, head) - 0.6;
+  } catch { return false; }
+}
+function heroMatrix() {
+  const g = hero.ground ?? 0;
+  return C.Transforms.headingPitchRollToFixedFrame(C.Cartesian3.fromDegrees(hero.pos[0], hero.pos[1], g),
+    new C.HeadingPitchRoll(rad(hero.h + MODEL_YAW), 0, 0));
+}
+
+/* ---------------- 매 장면: 걷기 → 카메라 → 사람 ---------------- */
+let last = performance.now(), slowT = 0, groundT = 0, groundWant = null, camWant = 99;
+function frame() {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+  hero.spd = 0; let goal = null;
+  const ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0), iy = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+  if (sim && route) {
+    along = Math.min(route.total, along + SIM * dt);
+    hero.pos = pointAt(along); goal = bearing(hero.pos, pointAt(along + 6)); hero.spd = SIM;
+    if (along >= route.total) stopSim();
+  } else if (ix || iy) {
+    follow = false; E('bMe').classList.remove('on');
+    goal = cam.yaw + deg(Math.atan2(ix, iy)); hero.spd = WALK * (keys.shift ? 3 : 1);
+    hero.pos = offsetLL(hero.pos, hero.h, hero.spd * dt);
+  } else if (follow && gps) {
+    const d = dist(hero.pos, gps);
+    if (d > 80) hero.pos = gps.slice();
+    else if (d > 0.6) { goal = bearing(hero.pos, gps); hero.spd = Math.min(d * 1.5, 4); hero.pos = offsetLL(hero.pos, goal, Math.min(d, hero.spd * dt)); }
+  }
+  if (goal != null) {
+    hero.h = angleLerp(hero.h, goal, 1 - Math.exp(-dt * 8));
+    if (now - lastOrbit > 2500) cam.yaw = angleLerp(cam.yaw, hero.h, 1 - Math.exp(-dt * (sim ? 2.5 : 1)));
+  }
+  if (route && !sim && (follow || ix || iy)) { const pr = project(hero.pos); if (pr.off < 40) along = pr.along; }
+  // 땅 높이(지형) — 아직 안 불러와졌으면 이전 값
+  if (now - groundT > 250) {   // 0.25초마다 땅 높이·가림 확인
+    groundT = now;
+    const g = groundAt(hero.pos); if (g != null) groundWant = g;
+    if (hero.ground != null) camWant = blocked(hero.ground) ? Math.max(1.0, cam.dNow * 0.6) : (camWant < cam.d ? Math.min(cam.d, camWant + 0.8) : cam.d);
+  }
+  if (groundWant != null) hero.ground = hero.ground == null ? groundWant : hero.ground + (groundWant - hero.ground) * Math.min(1, dt * 10);
+  const G = hero.ground ?? 30;
+  cam.dNow = camWant < cam.dNow ? camWant : cam.dNow + (Math.min(camWant, cam.d) - cam.dNow) * (1 - Math.exp(-dt * 3));
+  // 카메라: 내 뒤 D·sinP, 높이 TH + D·cosP, 거의 수평으로 앞을 봄
+  const P = rad(cam.p), D = Math.min(cam.d, cam.dNow), back = offsetLL(hero.pos, cam.yaw + 180, D * Math.sin(P));
+  viewer.camera.setView({
+    destination: C.Cartesian3.fromDegrees(back[0], back[1], G + TH + D * Math.cos(P)),
+    orientation: { heading: rad(cam.yaw), pitch: rad(cam.p - 90), roll: 0 }
+  });
+  if (heroModel) {
+    heroModel.modelMatrix = heroMatrix();
+    setAnim(hero.spd > 0.2 ? 'Walk' : 'Idle');
+    heroModel.show = cam.dNow > 1.2;
+  }
+  if (mini) { mini.jumpTo({ center: hero.pos, bearing: cam.yaw }); E('me').style.transform = `rotate(${hero.h - cam.yaw}deg)`; }
+  if (now - slowT > 700) { slowT = now; updateGuide(); }
+}
+
+/* ---------------- 작은 지도 ---------------- */
+let mini = null;
+try {
+  mini = new maplibregl.Map({ container: 'mini', style: 'https://tiles.openfreemap.org/styles/liberty', center: hero.pos, zoom: 16.4, interactive: false, attributionControl: false });
+  mini.on('load', () => {
+    for (const l of mini.getStyle().layers) if (l.type === 'fill-extrusion' || l.type === 'symbol') mini.setLayoutProperty(l.id, 'visibility', 'none');
+    mini.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    mini.addLayer({ id: 'route-line', type: 'line', source: 'route', paint: { 'line-color': '#ff3d8b', 'line-width': 4 } });
+  });
+} catch { mini = null; }
+
+/* ---------------- 경로 ---------------- */
+function pointAt(d) {
+  const c = route.coords, cum = route.cum; d = Math.max(0, Math.min(route.total, d));
+  let i = 0; while (i < c.length - 2 && cum[i + 1] < d) i++;
+  const seg = cum[i + 1] - cum[i], t = seg ? (d - cum[i]) / seg : 0;
+  return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+}
+function project(p) {
+  const c = route.coords, k = Math.cos(rad(p[1]));
+  let best = { off: Infinity, along: 0 };
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = c[i][1] - p[1], dx = (c[i + 1][0] - p[0]) * k - ax, dy = c[i + 1][1] - p[1] - ay;
+    const L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy) * 111320;
+    if (off < best.off) best = { off, along: route.cum[i] + t * (route.cum[i + 1] - route.cum[i]) };
+  }
+  return best;
+}
+const TURN = { left: ['←', '왼쪽으로'], right: ['→', '오른쪽으로'], 'slight left': ['↖', '왼쪽 비스듬히'], 'slight right': ['↗', '오른쪽 비스듬히'],
+  'sharp left': ['↰', '왼쪽으로 크게'], 'sharp right': ['↱', '오른쪽으로 크게'], uturn: ['↶', '되돌아'], straight: ['↑', '쭉'] };
+function updateGuide() {
+  if (!route) return;
+  E('guide').classList.add('show');
+  const left = route.total - along, next = route.steps.find(s => s.along > along + 2 && s.type !== 'depart');
+  const sub = `도착까지 ${Math.round(left)}m · 약 ${Math.max(1, Math.round(left / WALK / 60))}분`;
+  if (left < 8 || !next) { E('gArrow').textContent = '◉'; E('gMain').textContent = left < 8 ? '도착했어요' : `${Math.round(left)}m 앞 도착`; E('gSub').textContent = dest?.name || ''; return; }
+  const [ic, word] = next.type === 'arrive' ? ['◉', ''] : (TURN[next.mod] || TURN.straight), m = Math.round(next.along - along);
+  E('gArrow').textContent = m > 60 ? '↑' : ic;
+  E('gMain').textContent = next.type === 'arrive' ? `${m}m 앞 도착` : m > 60 ? `${m}m 직진` : `${m}m 앞에서 ${word} ${next.mod === 'straight' ? '가기' : '꺾기'}`;
+  E('gSub').textContent = (next.name ? next.name + ' 쪽 · ' : '') + sub;
+}
+async function findRoute() {
+  const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${hero.pos[0]},${hero.pos[1]};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+  E('gMain').textContent = '길 찾는 중…'; E('gSub').textContent = ''; E('gArrow').textContent = '…'; E('guide').classList.add('show');
+  try {
+    const r = (await (await fetch(url)).json()).routes?.[0]; if (!r) throw 0;
+    const coords = r.geometry.coordinates, cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + dist(coords[i - 1], coords[i]));
+    const steps = []; let acc = 0;
+    for (const s of r.legs[0].steps) { steps.push({ along: acc, type: s.maneuver.type, mod: s.maneuver.modifier, name: s.name }); acc += s.distance; }
+    const k = cum.at(-1) / (acc || 1); steps.forEach(s => s.along *= k);
+    route = { coords, cum, total: cum.at(-1), steps }; along = 0;
+    mini?.getSource('route')?.setData({ type: 'Feature', geometry: r.geometry });
+    // 바닥 안내선: 폭 1.2m 띠를 땅(지형)에 붙여 그림
+    if (routeEnt) viewer.entities.remove(routeEnt);
+    routeEnt = viewer.entities.add({ corridor: { positions: C.Cartesian3.fromDegreesArray(coords.flat()), width: ROUTE_W,
+      material: C.Color.fromCssColorString('#e8467c').withAlpha(0.6), classificationType: C.ClassificationType.TERRAIN } });   // 땅에만 칠함 (건물 벽에는 X)
+    E('bSim').disabled = false;
+    cam.yaw = bearing(coords[0], pointAt(15)); hero.h = cam.yaw;
+    updateGuide();
+  } catch (e) { console.error(e); E('gArrow').textContent = '!'; E('gMain').textContent = '길을 못 찾았어요'; E('gSub').textContent = '잠시 뒤 다시 해 보세요'; }
+}
+
+/* ---------------- 검색 ---------------- */
+E('sbox').onsubmit = async e => {
+  e.preventDefault(); E('q').blur();
+  const q = E('q').value.trim(); if (!q) return;
+  const ul = E('results'); ul.innerHTML = '<li>찾는 중…</li>';
+  const p = hero.pos, vb = [p[0] - 0.3, p[1] + 0.3, p[0] + 0.3, p[1] - 0.3].join(',');
+  try {
+    const list = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=ko&viewbox=${vb}&q=${encodeURIComponent(q)}`)).json();
+    ul.innerHTML = list.length ? '' : '<li>못 찾았어요. 다른 이름으로 해 보세요</li>';
+    for (const it of list) {
+      const li = document.createElement('li'), name = it.name || it.display_name.split(',')[0];
+      li.innerHTML = `${esc(name)}<small>${esc(it.display_name)}</small>`;
+      li.onclick = () => { ul.innerHTML = ''; E('q').value = name; setDest(+it.lon, +it.lat, name); };
+      ul.appendChild(li);
+    }
+  } catch { ul.innerHTML = '<li>검색이 안 돼요. 인터넷을 확인해 주세요</li>'; }
+};
+function setDest(lng, lat, name) {
+  dest = { lng, lat, name }; stopSim();
+  if (viewer) {
+    if (destEnt) viewer.entities.remove(destEnt);
+    destEnt = viewer.entities.add({ position: C.Cartesian3.fromDegrees(lng, lat), point: { pixelSize: 14, color: C.Color.fromCssColorString('#ff3d8b'),
+      outlineColor: C.Color.WHITE, outlineWidth: 3, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+  }
+  findRoute();
+}
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+function stopSim() { sim = false; E('bSim').classList.remove('on'); E('bSim').innerHTML = PLAY; }
+E('bSim').onclick = () => {
+  if (!route) return; if (sim) return stopSim();
+  if (along >= route.total - 1) along = 0;
+  sim = true; follow = false; E('bMe').classList.remove('on'); lastOrbit = -1e9;
+  E('bSim').classList.add('on'); E('bSim').innerHTML = PAUSE;
+};
+E('bMe').onclick = () => {
+  if (!navigator.geolocation) return alert('이 브라우저는 위치를 알 수 없어요');
+  stopSim();
+  navigator.geolocation.getCurrentPosition(p => {
+    gps = [p.coords.longitude, p.coords.latitude]; hero.pos = gps.slice(); hero.ground = null;
+    follow = true; E('bMe').classList.add('on'); if (dest) findRoute();
+  }, () => alert('위치를 가져오지 못했어요. 위치 권한을 확인해 주세요.'), { enableHighAccuracy: true, timeout: 10000 });
+  if (watchId == null) watchId = navigator.geolocation.watchPosition(p => { gps = [p.coords.longitude, p.coords.latitude]; }, () => { }, { enableHighAccuracy: true });
+};
+
+/* ---------------- 둘러보기: 끌기 = 고개 돌리기, 두 손가락/휠 = 가까이·멀리 ---------------- */
+const pads = new Map(); let pinch0 = null;
+const pinchDist = () => { const p = [...pads.values()]; return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+const pad = E('pad');
+pad.addEventListener('pointerdown', e => { E('results').innerHTML = ''; E('q').blur(); pads.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pads.size === 2) pinch0 = { d: pinchDist(), cam: cam.d }; pad.setPointerCapture(e.pointerId); });
+pad.addEventListener('pointermove', e => {
+  const p = pads.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (pads.size >= 2) { if (pinch0) cam.d = Math.max(D_MIN, Math.min(D_MAX, pinch0.cam * pinch0.d / Math.max(20, pinchDist()))); return; }
+  cam.yaw += dx * 0.28; cam.p = Math.max(P_MIN, Math.min(P_MAX, cam.p - dy * 0.16)); lastOrbit = performance.now();
+});
+const up = e => { pads.delete(e.pointerId); if (pads.size < 2) pinch0 = null; };
+pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+pad.addEventListener('wheel', e => { e.preventDefault(); cam.d = Math.max(D_MIN, Math.min(D_MAX, cam.d * Math.exp(e.deltaY * 0.0015))); }, { passive: false });
+const KEY = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift' };
+addEventListener('keydown', e => { if (KEY[e.code] && document.activeElement !== E('q')) { keys[KEY[e.code]] = true; e.preventDefault(); } });
+addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+</script>
+</body>
+</html>
