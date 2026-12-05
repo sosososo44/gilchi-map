@@ -23,12 +23,12 @@
 <meta property="og:image:height" content="630">
 <meta name="description" content="지도를 못 읽어도 괜찮아요. 몇 번째 골목에서 꺾는지까지 3D로 알려 주는 걷기 길안내">
 <!-- 외부 파일은 버전을 고정하고 integrity(지문)로 바꿔치기를 막아요 -->
-<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet"
-  integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+<link href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet"
+  integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
 <link href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css" rel="stylesheet"
   integrity="sha384-55uQGdclWjXwWY0yHikdtcfcat9pPBqMBCVFIeWjRhvPPUYbpJLhIJegzTcFoh/A" crossorigin="anonymous">
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
-  integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"
+  integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous"></script>
 <style>
   * { box-sizing: border-box; }
   :root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
@@ -104,22 +104,28 @@
   #toast { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); background: var(--paper); color: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink);
     padding: 12px 18px; font-size: 16px; z-index: 9; display: none; text-align: center; max-width: 86%; line-height: 1.5; }
 
-  /* ── 1인칭: 내 두 팔 ── */
+  /* ── 1인칭: 화면 아래 양쪽 모서리에서 들어오는 내 두 손 + 가운데 조준점 + 걷기 버튼 ── */
   #arms { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; overflow: hidden; }
-  #arms.on { display: block; }
-  #arms svg { position: absolute; bottom: -8vh; height: 44vh; width: auto; transition: bottom .3s; }
-  body.guiding #arms svg { bottom: 120px; }   /* 아래 안내 카드 위로 손이 보이게 */
-  #arms .r { right: 0; }
-  #arms .l { left: 0; transform: scaleX(-1); }
-  #arms.walk .r { animation: bobR .8s ease-in-out infinite; }
-  #arms.walk .l { animation: bobL .8s ease-in-out infinite; animation-delay: -.4s; }
-  @keyframes bobR { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4vh) rotate(3deg); } }
-  @keyframes bobL { 0%, 100% { transform: scaleX(-1) translateY(0); } 50% { transform: scaleX(-1) translateY(4vh) rotate(3deg); } }
+  #arms svg { position: absolute; bottom: -9vh; height: min(26vh, 230px); width: auto; transform-origin: 50% 100%; transition: bottom .3s; }
+  body.guiding #arms svg { bottom: calc(100px - 9vh); }   /* 아래 안내 카드 위로 손이 보이게 */
+  #arms .r { right: -5vw; transform: rotate(-20deg); }
+  #arms .l { left: -5vw; transform: scaleX(-1) rotate(-20deg); }
+  #arms.walk .r { animation: bobR .7s ease-in-out infinite; }
+  #arms.walk .l { animation: bobL .7s ease-in-out infinite; }
+  @keyframes bobR { 0%, 100% { transform: rotate(-20deg); } 50% { transform: translateY(2.2vh) rotate(-16deg); } }
+  @keyframes bobL { 0%, 100% { transform: scaleX(-1) translateY(2.2vh) rotate(-16deg); } 50% { transform: scaleX(-1) rotate(-20deg); } }
+  #cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; z-index: 3; display: none;
+    background: linear-gradient(#fff, #fff) center / 2px 100% no-repeat, linear-gradient(#fff, #fff) center / 100% 2px no-repeat; filter: drop-shadow(0 0 1px #000); }
+  #fpPad { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--sb)); z-index: 4; display: none; gap: 10px; }
+  body.guiding #fpPad { bottom: calc(150px + var(--sb)); }
+  #fpPad button { width: 54px; height: 46px; font-size: 20px; padding: 0; background: rgba(255,253,245,.92); touch-action: none; user-select: none; -webkit-user-select: none; }
+  body.fp1 #arms, body.fp1 #cross { display: block; }
+  body.fp #fpPad { display: flex; }
+  body.fp .maplibregl-canvas-container { touch-action: none; }   /* 두 손가락 오므리기를 브라우저 확대 대신 3인칭 전환에 씀 */
 
   @media (max-width: 600px) {
     #side button { width: 52px; height: 52px; font-size: 10px; }
     #side button b { font-size: 18px; }
-    #arms svg { height: 30vh; }
     #gBtns button { font-size: 14px; }
   }
 </style>
@@ -156,27 +162,31 @@
   <button id="bCompass"><b>🧭</b>폰 방향</button>
 </div>
 
-<!-- 1인칭일 때 화면 아래 양쪽에 보이는 내 팔 (네모난 블록 팔) -->
+<!-- 1인칭일 때 화면 아래 양쪽 모서리에서 들어오는 내 두 손 (블록 손, 가까울수록 굵게 = 원근감) -->
 <div id="arms">
-  <svg class="l" viewBox="0 0 120 220"><use href="#arm"/></svg>
-  <svg class="r" viewBox="0 0 120 220"><use href="#arm"/></svg>
+  <svg class="l" viewBox="0 0 100 200"><use href="#arm"/></svg>
+  <svg class="r" viewBox="0 0 100 200"><use href="#arm"/></svg>
   <svg width="0" height="0" style="position:absolute">
     <defs>
-      <g id="arm" transform="rotate(-14 60 220)">
-        <!-- 손 -->
-        <rect x="34" y="28" width="46" height="62" fill="#f0c393"/>
-        <rect x="34" y="28" width="46" height="8" fill="#f8d6af"/>
-        <rect x="70" y="36" width="10" height="54" fill="#d9a774"/>
-        <rect x="42" y="46" width="8" height="8" fill="#e7b483"/><rect x="58" y="62" width="8" height="8" fill="#e7b483"/>
-        <!-- 소매 -->
-        <rect x="34" y="90" width="46" height="150" fill="#ff5a5f"/>
-        <rect x="34" y="90" width="46" height="8" fill="#ff8487"/>
-        <rect x="70" y="98" width="10" height="142" fill="#d9434a"/>
-        <rect x="42" y="118" width="8" height="8" fill="#e94b52"/><rect x="54" y="146" width="8" height="8" fill="#e94b52"/>
-        <rect x="34" y="28" width="46" height="212" fill="none" stroke="#1b1b2f" stroke-width="3"/>
+      <g id="arm" stroke="#1b1b2f" stroke-width="2.5" stroke-linejoin="round">
+        <!-- 소매 (앞면·옆면) -->
+        <path d="M16 88 L68 88 L76 202 L6 202 Z" fill="#ff5a5f"/>
+        <path d="M68 88 L82 82 L96 202 L76 202 Z" fill="#d9434a"/>
+        <path d="M16 88 L68 88 L69 100 L15 100 Z" fill="#ff8487" stroke="none"/>
+        <rect x="26" y="126" width="9" height="9" fill="#e94b52" stroke="none"/><rect x="48" y="158" width="9" height="9" fill="#e94b52" stroke="none"/>
+        <!-- 손 (윗면·앞면·옆면) -->
+        <path d="M22 30 L34 22 L78 22 L66 30 Z" fill="#f8d6af"/>
+        <path d="M22 30 L66 30 L68 88 L16 88 Z" fill="#f0c393"/>
+        <path d="M66 30 L78 22 L82 82 L68 88 Z" fill="#d9a774"/>
+        <rect x="30" y="44" width="8" height="8" fill="#e7b483" stroke="none"/><rect x="48" y="62" width="8" height="8" fill="#e7b483" stroke="none"/>
       </g>
     </defs>
   </svg>
+</div>
+<div id="cross"></div>
+<div id="fpPad">
+  <button id="fpBack" title="뒤로 걷기">▼</button>
+  <button id="fpFwd" title="앞으로 걷기">▲</button>
 </div>
 
 <div id="guide">
@@ -251,7 +261,7 @@ map.on('load', () => {
   ['route', 'done', 'link', 'turn', 'turnHead', 'corner'].forEach(id => map.addSource(id, { type: 'geojson', data: emptyFC() }));
   // 경로 선은 "건물 아래"에 그려요 → 3D에서 건물 뒤로 가는 길은 건물에 가려져서 실제 길과 딱 맞게 보여요
   const rl = { 'line-cap': 'round', 'line-join': 'round' };
-  const w = (a, b) => ['interpolate', ['exponential', 1.6], ['zoom'], 13, a, 20, b];
+  const w = (a, b) => ['interpolate', ['exponential', 1.6], ['zoom'], 13, a, 20, b, 23, b * 5];   // 23: 1인칭 눈높이에서도 길 폭(약 1m)으로 보이게
   map.addLayer({ id: 'link-line', type: 'line', source: 'link', layout: rl,
     paint: { 'line-color': '#2563eb', 'line-width': w(3, 9), 'line-dasharray': [0.6, 1.6] } }, bld);
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: rl,
@@ -323,22 +333,88 @@ const fmtMin = m => Math.max(1, Math.round(m / WALK_SPEED / 60)) + '분';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ================= 1인칭 카메라 =================
-   지도 카메라는 '화면 가운데 점'을 비스듬히 내려다봐요.
-   그래서 내 눈 위치보다 FP_AHEAD미터 앞을 가운데로 두고, 거의 눕혀서(FP_PITCH) 사람 눈높이 근처에 카메라를 둬요. */
-const FP_PITCH = 80, FP_AHEAD = 22;
+   카메라를 진짜 사람 눈높이(1.6m)에 둬요. 지도의 '가운데 점'을 눈앞 허공(시선 방향 LOOK미터 앞)에 띄워서
+   카메라가 땅에 붙은 채로 앞을 보거나 고개를 들 수 있어요. (MapLibre 5: centerClampedToGround=false + elevation)
+   fp.d = 0 이면 1인칭, 줌아웃하면 d미터 뒤·위에서 내 캐릭터를 보는 3인칭이 돼요. */
+const EYE = 1.6, LOOK = 12, TP_PITCH = 62, FP_WALK = 5, DEF_FOV = 36.87;
+const fp = { eye: null, b: 0, p: 86, d: 0, fov: 60 };   // 목표 시점
+let fpNow = null, fpRAF = 0, fpLast = 0, fpWalk = 0, fpTurn = 0;      // 지금 보이는 시점 (목표를 부드럽게 따라감)
 function offsetLL(p, b, m) {
   const k = Math.cos(rad(p[1]));
   return [p[0] + m * Math.sin(rad(b)) / (111320 * k), p[1] + m * Math.cos(rad(b)) / 111320];
 }
-function fpCam(eye, b) {
-  const H = map.getCanvas().clientHeight || 700;
-  const camDist = FP_AHEAD / Math.sin(rad(FP_PITCH));
-  const mpp = camDist / (1.5 * H);
-  const zoom = Math.log2(40075016.7 * Math.cos(rad(eye[1])) / (512 * mpp));
-  return { center: offsetLL(eye, b, FP_AHEAD), bearing: b, pitch: FP_PITCH, zoom: Math.min(zoom, 22) };
+// 사람 눈처럼 넓게: 가로 약 76°가 보이도록 (세로 50~75° 사이)
+const fpFov = () => Math.max(50, Math.min(75, 2 * deg(Math.atan(Math.tan(rad(38)) * innerHeight / innerWidth))));
+const zoomFor = (L, lat, fov) => Math.log2((map.getCanvas().clientHeight || 700) / 2 / Math.tan(rad(fov / 2)) * 40075016.7 * Math.cos(rad(lat)) / (512 * L));
+function fpOpts(s) {
+  const w = Math.min(1, s.d / 4);                            // 0 = 1인칭, 1 = 완전한 3인칭
+  const cam = offsetLL(s.eye, s.b + 180, s.d * Math.sin(rad(TP_PITCH))), alt = EYE + s.d * Math.cos(rad(TP_PITCH));
+  const P = s.p + (TP_PITCH - s.p) * w, L = LOOK + (s.d - LOOK) * w;
+  return { center: offsetLL(cam, s.b, L * Math.sin(rad(P))), elevation: alt - L * Math.cos(rad(P)),
+    zoom: zoomFor(L, s.eye[1], s.fov), pitch: P, bearing: s.b };
 }
-const fpEye = () => offsetLL(map.getCenter().toArray(), map.getBearing() + 180, FP_AHEAD);
-function setHeading(b) { view === 'fp' ? map.jumpTo(fpCam(fpEye(), b)) : map.setBearing(b); }
+function fpTick(now) {
+  fpRAF = 0;
+  if (view !== 'fp' || !fpNow) return;
+  const dt = Math.min(0.05, (now - fpLast) / 1000); fpLast = now;
+  if (fpWalk) fp.eye = fpNow.eye = offsetLL(fp.eye, fp.b, fpWalk * FP_WALK * dt);
+  if (fpTurn) fp.b = fpNow.b = fp.b + fpTurn * 90 * dt;
+  const k = 1 - Math.exp(-dt * 7), n = fpNow;
+  n.eye = [n.eye[0] + (fp.eye[0] - n.eye[0]) * k, n.eye[1] + (fp.eye[1] - n.eye[1]) * k];
+  n.b = angleLerp(n.b, fp.b, k); n.p += (fp.p - n.p) * k; n.fov += (fp.fov - n.fov) * k;
+  n.d = Math.exp(Math.log(n.d + 1) + (Math.log(fp.d + 1) - Math.log(n.d + 1)) * k) - 1;
+  if (Math.abs(map.getVerticalFieldOfView() - n.fov) > 0.01) map.setVerticalFieldOfView(n.fov);
+  map.jumpTo(fpOpts(n));
+  fpMarkers();
+  document.body.classList.toggle('fp1', n.d < 2);
+  $('arms').classList.toggle('walk', !!fpWalk || mode !== 'idle');
+  const busy = fpWalk || fpTurn || dist(n.eye, fp.eye) > 0.05 || Math.abs(angDiff(n.b, fp.b)) > 0.1 ||
+    Math.abs(n.p - fp.p) > 0.1 || Math.abs(n.d - fp.d) > 0.05 || Math.abs(n.fov - fp.fov) > 0.1;
+  if (busy) fpRAF = requestAnimationFrame(fpTick);
+}
+function fpKick() { if (!fpRAF && view === 'fp') { fpLast = performance.now(); fpRAF = requestAnimationFrame(fpTick); } }
+function fpGo(eye, b) { if (eye) fp.eye = eye; if (b != null) fp.b = b; fpKick(); }
+// 3인칭일 때 내 캐릭터를 실제 사람 크기(1.7m)로 보이게
+function fpMarkers() {
+  if (!markers.man || !fpNow) return;
+  const vis = fpNow.d >= 2 ? '' : 'hidden';
+  markers.me.setLngLat(fpNow.eye).setRotation(fpNow.b); markers.man.setLngLat(fpNow.eye);
+  markers.me.getElement().style.visibility = markers.man.getElement().style.visibility = vis;
+  const px = 1.7 / (2 * Math.max(fpNow.d, 1) * Math.tan(rad(fpNow.fov / 2))) * (map.getCanvas().clientHeight || 700);
+  const svg = markers.man.getElement().firstChild;
+  svg.style.transformOrigin = '50% 100%'; svg.style.transform = `scale(${Math.max(1, Math.min(8, px / 44))})`;
+}
+// 눈높이(아주 큰 줌)에서는 길 위 화살표·도로 번호 아이콘이 수만 개로 늘어나 지도가 멈출 수 있고, 길 이름은 바닥에 거대하게 번져 보여서 1인칭에선 숨겨요
+function fpIcons(show) {
+  try { for (const l of map.getStyle().layers) if (/one_way_arrow|shield|highway-name/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', show ? 'visible' : 'none'); } catch { }
+}
+function fpEnter() {
+  fpIcons(false);
+  const c = map.getCenter().toArray(), H = map.getCanvas().clientHeight || 700;
+  // 지금 보던 3D 화면에서 내 눈으로 쑥 들어가는 것처럼 시작
+  fpNow = { eye: c, b: map.getBearing(), p: TP_PITCH, fov: map.getVerticalFieldOfView(),
+    d: H / 2 / Math.tan(rad(DEF_FOV / 2)) / (512 * 2 ** map.getZoom() / (40075016.7 * Math.cos(rad(c[1])))) };
+  Object.assign(fp, { eye: (mode !== 'idle' && markers.me && markers.me.getLngLat().toArray()) || (mode === 'idle' && myPos) || c,
+    b: map.getBearing(), p: 86, d: 0, fov: fpFov() });
+  map.setCenterClampedToGround(false); map.setMaxZoom(24); map.setMaxPitch(140);
+  fpKick();
+}
+function fpExit() {
+  cancelAnimationFrame(fpRAF); fpRAF = 0; fpWalk = fpTurn = 0;
+  const eye = fpNow ? fpNow.eye : map.getCenter().toArray();
+  map.setVerticalFieldOfView(DEF_FOV); map.setCenterClampedToGround(true);
+  map.jumpTo({ center: eye, elevation: 0, zoom: 19, pitch: 60 });
+  map.setMaxPitch(85); map.setMaxZoom(22); fpIcons(true);
+  if (markers.man) markers.man.getElement().firstChild.style.transform = '';
+  fpNow = null; document.body.classList.remove('fp', 'fp1');
+  return eye;
+}
+// 1인칭 줌: 줌아웃(f>1) → 3인칭으로 뒤로 빠짐, 줌인 → 다시 내 눈으로
+function fpZoom(f) {
+  let d = fp.d < 0.5 ? (f > 1 ? 4 : 0) : fp.d * f;
+  fp.d = d < 2.5 ? 0 : Math.min(d, 150); fpKick();
+}
+function setHeading(b) { view === 'fp' ? fpGo(null, b) : map.setBearing(b); }
 function animHeading(to, ms) {
   const from = map.getBearing(), d = ((to - from + 540) % 360) - 180, t0 = performance.now();
   const step = now => { const t = Math.min(1, (now - t0) / ms); setHeading(from + d * (1 - (1 - t) ** 2)); if (t < 1) requestAnimationFrame(step); };
@@ -467,8 +543,8 @@ function showMe(pos, heading) {
   markers.me.setLngLat(pos).setRotation(heading || 0);
   markers.man.setLngLat(pos);
   markers.me.getElement().querySelector('.cone').style.display = heading == null ? 'none' : '';
-  const hide = view === 'fp' ? 'hidden' : '';   // 1인칭일 땐 내가 곧 그 사람이라 안 보임
-  markers.me.getElement().style.visibility = hide; markers.man.getElement().style.visibility = hide;
+  markers.me.getElement().style.visibility = markers.man.getElement().style.visibility = '';
+  if (view === 'fp') fpMarkers();   // 1인칭일 땐 내가 곧 그 사람이라 안 보이고, 3인칭이면 내 눈 위치에 보임
 }
 
 $('sGps').onclick = async () => {
@@ -479,7 +555,7 @@ $('sGps').onclick = async () => {
 $('bMe').onclick = async () => {
   follow = true;
   if (mode !== 'idle') return;
-  try { const p = await getPos(); showMe(p, myHeading); map.easeTo(view === 'fp' ? fpCam(p, map.getBearing()) : { center: p, zoom: 17.5 }); }
+  try { const p = await getPos(); showMe(p, myHeading); view === 'fp' ? fpGo(p) : map.easeTo({ center: p, zoom: 17.5 }); }
   catch { toast('위치를 못 찾았어요.<br>휴대폰의 위치(GPS)가 켜져 있는지 확인해 주세요.'); }
 };
 
@@ -738,7 +814,7 @@ $('bCorner').onclick = () => {
   const s = route.steps[i];
   if (mode !== 'idle') follow = false;
   showStep(i, i ? route.steps[i - 1].startDist : 0, true);
-  if (view === 'fp') map.flyTo({ ...fpCam(pointAt(s.startDist - FP_AHEAD), s.inB), duration: 1500 });
+  if (view === 'fp') fpGo(pointAt(s.startDist - 15), s.inB);
   else map.flyTo({ center: s.loc, zoom: 18.4, pitch: use3d ? 55 : 0, bearing: s.inB, duration: 1500 });   // 코너와 코너 건물이 한 화면에
 };
 $('bClose').onclick = () => {
@@ -779,9 +855,9 @@ function update(pos, smooth) {
   map.getSource('done').setData(lineFC(route.coords.slice(0, Math.max(1, route.cum.findIndex(c => c >= along))).concat([pointAt(along)])));
   if (follow) {
     const near = next.inB != null && d < 45;
-    const cam = view === 'fp' ? fpCam(pos, camBearing)
-      : { center: pos, bearing: camBearing, pitch: use3d ? (near ? 68 : 62) : 0, zoom: near ? 19 : 18.3 };
-    mode === 'sim' ? map.jumpTo(cam) : map.easeTo({ ...cam, duration: 900 });
+    const cam = { center: pos, bearing: camBearing, pitch: use3d ? (near ? 68 : 62) : 0, zoom: near ? 19 : 18.3 };
+    if (view === 'fp') fpGo(pos, camBearing);
+    else mode === 'sim' ? map.jumpTo(cam) : map.easeTo({ ...cam, duration: 900 });
   }
   if (route.total - along < 10) arrived();
 }
@@ -908,42 +984,72 @@ if (!fromFriend) setTimeout(() => {
 
 /* ================= 3D → 1인칭 → 위에서 보기 ================= */
 const VIEW_LABEL = { '3d': '<b>🏙️</b>3D', fp: '<b>👁️</b>1인칭', top: '<b>🗺️</b>위에서' };
-const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'touchPitch'];
+const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'touchPitch', 'keyboard'];
 $('b3d').onclick = () => setView(view === '3d' ? 'fp' : view === 'fp' ? 'top' : '3d');
 function setView(v) {
   const was = view;
+  const eye = was === 'fp' && v !== 'fp' ? fpExit() : null;
   view = v; use3d = v !== 'top';
   $('b3d').innerHTML = VIEW_LABEL[v];
   $('b3d').classList.toggle('on', v !== 'top');
-  $('arms').classList.toggle('on', v === 'fp');
+  document.body.classList.toggle('fp', v === 'fp');
   HANDLERS.forEach(h => v === 'fp' ? map[h].disable() : map[h].enable());   // 1인칭은 아래 전용 조작으로
   if (markers.me) showMe(markers.me.getLngLat().toArray(), mode === 'idle' ? myHeading : camBearing);
-  if (mode !== 'idle' && follow) return;   // 안내 중이면 다음 움직임 때 알아서 바뀜
   if (v === 'fp') {
-    const eye = myPos && mode === 'idle' ? myPos : map.getCenter().toArray();
-    map.easeTo({ ...fpCam(eye, map.getBearing()), duration: 1000 });
-    toast('👁️ <b>1인칭</b><br>좌우로 끌면 고개를 돌리고<br>위로 끌면 앞으로 걸어가요', 3500);
-  } else {
-    const z = was === 'fp' ? 17.5 : map.getZoom();
-    const c = was === 'fp' ? fpEye() : map.getCenter();
-    map.easeTo({ center: c, zoom: z, pitch: v === '3d' ? 60 : 0, duration: 800 });
+    fpEnter();
+    toast(matchMedia('(pointer: coarse)').matches
+      ? '👁️ <b>1인칭</b><br>끌면 둘러보고, <b>▲▼</b>로 걸어요<br>두 손가락으로 오므리면 3인칭'
+      : '👁️ <b>1인칭</b><br>끌면 둘러보고, <b>W/S·▲▼</b>로 걸어요<br>휠을 내리면 3인칭', 3500);
+  } else if (!(mode !== 'idle' && follow)) {   // 안내 중이면 다음 움직임 때 알아서 바뀜
+    map.easeTo({ center: eye || map.getCenter(), zoom: eye ? 17.5 : map.getZoom(), pitch: v === '3d' ? 60 : 0, duration: 800 });
   }
 }
-// 1인칭 조작: 손가락·마우스 하나로 — 좌우로 끌기=고개 돌리기, 위아래로 끌기=걷기, 휠=걷기
-function fpMove(fwd, turn) { const b = map.getBearing() + turn; map.jumpTo(fpCam(offsetLL(fpEye(), b, fwd), b)); }
-let fpDrag = null;
+// 1인칭 조작: 끌기 = 둘러보기(좌우=방향, 위아래=고개), 위치는 그대로. 걷기는 ▲▼ 버튼·W/S·방향키.
+// 휠 / 두 손가락 오므리기·벌리기 = 1인칭 ↔ 3인칭
+const ptrs = new Map();
+let pinch = 0;
+const pinchDist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 const mapBox = map.getCanvasContainer();
-mapBox.addEventListener('pointerdown', e => { if (view === 'fp' && !fpDrag) fpDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, mouse: e.pointerType === 'mouse' }; });
-window.addEventListener('pointermove', e => {
-  if (!fpDrag || e.pointerId !== fpDrag.id) return;
-  const dx = e.clientX - fpDrag.x, dy = e.clientY - fpDrag.y;
-  if (!fpDrag.moved && Math.hypot(dx, dy) < 4) return;
-  if (!fpDrag.moved) { fpDrag.moved = true; userMoved('움직였어요'); }
-  fpDrag.x = e.clientX; fpDrag.y = e.clientY;
-  fpMove(-dy * 0.12, (fpDrag.mouse ? 1 : -1) * dx * 0.25);
+mapBox.addEventListener('pointerdown', e => {
+  if (view !== 'fp') return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: false, mouse: e.pointerType === 'mouse' });
+  pinch = ptrs.size === 2 ? pinchDist() : 0;
 });
-['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, e => { if (fpDrag && e.pointerId === fpDrag.id) fpDrag = null; }));
-mapBox.addEventListener('wheel', e => { if (view !== 'fp') return; e.preventDefault(); userMoved('움직였어요'); fpMove(-Math.sign(e.deltaY) * 3, 0); }, { passive: false });
+window.addEventListener('pointermove', e => {
+  const o = ptrs.get(e.pointerId);
+  if (!o || view !== 'fp') return;
+  const dx = e.clientX - o.x, dy = e.clientY - o.y;
+  if (ptrs.size >= 2) {
+    o.x = e.clientX; o.y = e.clientY;
+    const pd = pinchDist();
+    if (pinch && pd) { fpZoom(pinch / pd); userMoved('움직였어요'); }
+    pinch = pd; return;
+  }
+  if (!o.moved && Math.hypot(dx, dy) < 4) return;
+  if (!o.moved) { o.moved = true; userMoved('돌렸어요'); }
+  o.x = e.clientX; o.y = e.clientY;
+  fp.b = fpNow.b = fp.b + (o.mouse ? 1 : -1) * dx * 0.25;
+  fp.p = fpNow.p = Math.max(40, Math.min(125, fp.p + (o.mouse ? -dy : dy) * 0.2));
+  fpKick();
+});
+['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; }));
+mapBox.addEventListener('wheel', e => { if (view !== 'fp') return; e.preventDefault(); fpZoom(e.deltaY > 0 ? 1.25 : 0.8); }, { passive: false });
+// 걷기: 버튼을 누르고 있는 동안 / 키보드
+function walk(dir) { if (dir) userMoved('움직였어요'); fpWalk = dir; fpKick(); }
+[['fpFwd', 1], ['fpBack', -1]].forEach(([id, dir]) => {
+  $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); walk(dir); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => $(id).addEventListener(ev, () => walk(0)));
+});
+const KEYS = { KeyW: ['w', 1], ArrowUp: ['w', 1], KeyS: ['w', -1], ArrowDown: ['w', -1], KeyA: ['t', -1], ArrowLeft: ['t', -1], KeyD: ['t', 1], ArrowRight: ['t', 1] };
+['keydown', 'keyup'].forEach(ev => window.addEventListener(ev, e => {
+  const k = KEYS[e.code];
+  if (!k || view !== 'fp' || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  e.preventDefault();
+  const v = ev === 'keydown' ? k[1] : 0;
+  if (k[0] === 'w') walk(v); else { if (v) userMoved('돌렸어요'); fpTurn = v; fpKick(); }
+}));
+window.addEventListener('blur', () => { fpWalk = fpTurn = 0; });
+window.addEventListener('resize', () => { if (view === 'fp') { fp.fov = fpFov(); fpKick(); } });
 
 /* ================= 폰이 향한 방향대로 지도 돌리기 ================= */
 $('bCompass').onclick = async () => {
