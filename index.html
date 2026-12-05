@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>길치 3D 길찾기</title>
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="길치지도">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<!-- 카카오톡·문자로 링크를 보냈을 때 보이는 미리보기 -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="길치 3D 길찾기">
+<meta property="og:description" content="지도를 못 읽어도 괜찮아요. 몇 번째 골목에서 꺾는지까지 3D로 알려 주는 걷기 길안내">
+<meta property="og:url" content="https://map2-37w.pages.dev/">
+<meta property="og:image" content="https://map2-37w.pages.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="description" content="지도를 못 읽어도 괜찮아요. 몇 번째 골목에서 꺾는지까지 3D로 알려 주는 걷기 길안내">
+<!-- 외부 파일은 버전을 고정하고 integrity(지문)로 바꿔치기를 막아요 -->
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet"
+  integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+<link href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css" rel="stylesheet"
+  integrity="sha384-55uQGdclWjXwWY0yHikdtcfcat9pPBqMBCVFIeWjRhvPPUYbpJLhIJegzTcFoh/A" crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+  integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+<style>
+  * { box-sizing: border-box; }
+  :root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+    --ink: #1b1b2f; --yel: #ffd23f; --red: #ff5a5f; --blu: #3a86ff; --grn: #06d6a0; --org: #ff9f1c; --paper: #fffdf5; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; background: #e8eef3; }
+  #map { position: absolute; inset: 0; }
+  .px { font-family: "Galmuri11", "Pretendard", "Malgun Gothic", sans-serif; }
+
+  /* 공통 버튼 (네모 테마) */
+  button { font-family: inherit; cursor: pointer; font-size: 15px; font-weight: 700; padding: 9px 11px; border-radius: 0;
+    border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); background: #fff; color: var(--ink); }
+  button:active { transform: translate(3px, 3px); box-shadow: none; }
+  button.primary { background: var(--blu); color: #fff; }
+  button.pick-on { background: var(--yel); }
+
+  /* ── 위쪽: 출발/도착 (작게) ── */
+  #top { position: absolute; top: calc(8px + var(--st)); left: 8px; right: 8px; max-width: 480px; z-index: 5;
+    background: var(--paper); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 7px; }
+  .row { display: flex; gap: 5px; align-items: center; }
+  .row + .row { margin-top: 6px; }
+  .tag { flex: none; width: 42px; text-align: center; font-weight: 800; padding: 7px 0; font-size: 13px; border: 3px solid var(--ink); }
+  .tag.s { background: var(--grn); color: var(--ink); } .tag.e { background: var(--red); color: #fff; }
+  .row input { flex: 1; min-width: 0; font-size: 16px; padding: 8px; border: 3px solid var(--ink); border-radius: 0; background: #fff; }
+  .row input:focus { outline: none; border-color: var(--blu); }
+  .row button { padding: 6px 8px; font-size: 16px; box-shadow: 2px 2px 0 var(--ink); }
+  #results { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; background: #fff; border: 3px solid var(--ink); }
+  #results:empty { display: none; }
+  #results li { padding: 9px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 15px; }
+  #results li:hover { background: #fff3c4; }
+  #results li small { color: #64748b; display: block; }
+  #acts { display: none; gap: 7px; margin-top: 7px; }
+  #go { flex: 3; font-size: 18px; padding: 11px 6px; }
+  #shareTop { flex: 1; font-size: 15px; padding: 11px 4px; }
+  #topToggle { display: none; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; padding: 8px 12px; background: var(--paper); box-shadow: 4px 4px 0 var(--ink); }
+  #top.collapsed { right: auto; max-width: calc(100% - 84px); padding: 0; background: none; border: none; box-shadow: none; }
+  #top.collapsed .body { display: none; }
+  #top.collapsed #topToggle { display: block; }
+
+  /* ── 오른쪽 버튼 ── */
+  #side { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 4; }
+  #side button { width: 58px; height: 58px; font-size: 11px; line-height: 1.2; padding: 0; letter-spacing: -0.5px; box-shadow: 4px 4px 0 var(--ink); }
+  #side button b { display: block; font-size: 20px; }
+  #side button.on { background: var(--yel); }
+  #needle { display: block; width: 26px; height: 26px; margin: 0 auto; }
+
+  /* ── 아래쪽: 작은 안내 카드 (그림으로) ── */
+  #guide { position: absolute; left: 8px; right: 8px; bottom: calc(8px + var(--sb)); max-width: 480px; margin: 0 auto; z-index: 5; display: none;
+    background: var(--paper); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 8px; }
+  #gRow { display: flex; gap: 10px; align-items: center; }
+  #gPic { flex: none; width: 76px; height: 76px; background: #eef2f6; border: 3px solid var(--ink); }
+  #gPic svg { width: 100%; height: 100%; display: block; }
+  #gInfo { flex: 1; min-width: 0; }
+  #gLand { font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gLand:empty { display: none; }
+  #gTime { font-size: 15px; margin-top: 4px; color: #334155; }
+  #gBtns { display: flex; gap: 6px; margin-top: 8px; }
+  #gBtns button { flex: 1; font-size: 15px; padding: 10px 4px; white-space: nowrap; overflow: hidden; }
+  #gBtns #bNav { flex: 2; }
+  #gBtns #bCorner, #gBtns #bClose { flex: none; width: 48px; }
+
+  /* ── 지도 위 표시 ── */
+  .pin { font-weight: 900; color: #fff; padding: 5px 9px; font-size: 14px; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+  .pin.s { background: var(--grn); color: var(--ink); } .pin.e { background: var(--red); }
+  .meDot { width: 60px; height: 60px; pointer-events: none; }
+  .meDot svg, .meMan svg { width: 100%; height: 100%; display: block; }
+  .meMan { width: 26px; height: 44px; pointer-events: none; filter: drop-shadow(1px 2px 1px rgba(0,0,0,.35)); }
+  .turn { display: flex; align-items: center; gap: 3px; background: var(--org); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 3px 5px; font-size: 18px; font-weight: 900; animation: pulse 1.2s infinite; white-space: nowrap; }
+  .turn .tarr { display: inline-block; width: 26px; height: 26px; background: var(--ink); }
+  .turn .tarr svg { width: 100%; height: 100%; display: block; }
+  @keyframes pulse { 50% { transform: scale(1.12); } }
+  .junc { width: 28px; height: 28px; background: #fff; color: var(--ink); border: 3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); font-weight: 900; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+  #toast { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); background: var(--paper); color: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink);
+    padding: 12px 18px; font-size: 16px; z-index: 9; display: none; text-align: center; max-width: 86%; line-height: 1.5; }
+
+  /* ── 1인칭: 내 두 팔 ── */
+  #arms { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; overflow: hidden; }
+  #arms.on { display: block; }
+  #arms svg { position: absolute; bottom: -8vh; height: 44vh; width: auto; transition: bottom .3s; }
+  body.guiding #arms svg { bottom: 120px; }   /* 아래 안내 카드 위로 손이 보이게 */
+  #arms .r { right: 0; }
+  #arms .l { left: 0; transform: scaleX(-1); }
+  #arms.walk .r { animation: bobR .8s ease-in-out infinite; }
+  #arms.walk .l { animation: bobL .8s ease-in-out infinite; animation-delay: -.4s; }
+  @keyframes bobR { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4vh) rotate(3deg); } }
+  @keyframes bobL { 0%, 100% { transform: scaleX(-1) translateY(0); } 50% { transform: scaleX(-1) translateY(4vh) rotate(3deg); } }
+
+  @media (max-width: 600px) {
+    #side button { width: 52px; height: 52px; font-size: 10px; }
+    #side button b { font-size: 18px; }
+    #arms svg { height: 30vh; }
+    #gBtns button { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <button id="topToggle" class="px">🔍 출발 → 도착</button>
+  <div class="body">
+    <div class="row">
+      <span class="tag s px">출발</span>
+      <input id="sIn" placeholder="어디서 출발해요?" autocomplete="off">
+      <button id="sGps" title="지금 내 위치">📍</button>
+      <button id="sPick" title="지도에서 고르기">🗺️</button>
+    </div>
+    <div class="row">
+      <span class="tag e px">도착</span>
+      <input id="eIn" placeholder="어디로 가요?" autocomplete="off">
+      <button id="ePick" title="지도에서 고르기">🗺️</button>
+    </div>
+    <ul id="results"></ul>
+    <div id="acts">
+      <button id="go" class="primary px">🚶 길 찾기</button>
+      <button id="shareTop">📤 공유</button>
+    </div>
+  </div>
+</div>
+
+<div id="side">
+  <button id="b3d" class="on"><b>🏙️</b>3D</button>
+  <button id="bMe"><b>📍</b>내 위치</button>
+  <button id="bNorth" title="북쪽이 위로"><svg id="needle" viewBox="0 0 30 30"><path d="M15 2 L21 15 L9 15 Z" fill="#dc2626"/><path d="M15 28 L21 15 L9 15 Z" fill="#94a3b8"/></svg>북쪽</button>
+  <button id="bCompass"><b>🧭</b>폰 방향</button>
+</div>
+
+<!-- 1인칭일 때 화면 아래 양쪽에 보이는 내 팔 (네모난 블록 팔) -->
+<div id="arms">
+  <svg class="l" viewBox="0 0 120 220"><use href="#arm"/></svg>
+  <svg class="r" viewBox="0 0 120 220"><use href="#arm"/></svg>
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <g id="arm" transform="rotate(-14 60 220)">
+        <!-- 손 -->
+        <rect x="34" y="28" width="46" height="62" fill="#f0c393"/>
+        <rect x="34" y="28" width="46" height="8" fill="#f8d6af"/>
+        <rect x="70" y="36" width="10" height="54" fill="#d9a774"/>
+        <rect x="42" y="46" width="8" height="8" fill="#e7b483"/><rect x="58" y="62" width="8" height="8" fill="#e7b483"/>
+        <!-- 소매 -->
+        <rect x="34" y="90" width="46" height="150" fill="#ff5a5f"/>
+        <rect x="34" y="90" width="46" height="8" fill="#ff8487"/>
+        <rect x="70" y="98" width="10" height="142" fill="#d9434a"/>
+        <rect x="42" y="118" width="8" height="8" fill="#e94b52"/><rect x="54" y="146" width="8" height="8" fill="#e94b52"/>
+        <rect x="34" y="28" width="46" height="212" fill="none" stroke="#1b1b2f" stroke-width="3"/>
+      </g>
+    </defs>
+  </svg>
+</div>
+
+<div id="guide">
+  <div id="gRow">
+    <div id="gPic"></div>
+    <div id="gInfo">
+      <div id="gLand"></div>
+      <div id="gTime" class="px"></div>
+    </div>
+  </div>
+  <div id="gBtns">
+    <button id="bSim">▶ 미리 걷기</button>
+    <button id="bNav" class="primary">🚶 안내 시작</button>
+    <button id="bStop" style="display:none">⏹ 멈춤</button>
+    <button id="bCorner" title="다음 코너 보기">👀</button>
+    <button id="bClose" title="길 찾기 닫기">✕</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ================= 기본 설정 ================= */
+const WALK_SPEED = 1.25;      // 걷는 속도 (m/s) ≈ 시속 4.5km
+const OFF_ROUTE_M = 40;       // 이만큼 벗어나면 길을 다시 찾음
+
+const $ = id => document.getElementById(id);
+const emptyFC = () => ({ type: 'FeatureCollection', features: [] });
+const lineFC = coords => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [126.9780, 37.5665],   // 서울시청
+  zoom: 16.5, pitch: 60, bearing: -17, maxPitch: 85, maxZoom: 22,
+  attributionControl: { compact: true }
+});
+
+let start = null, end = null;     // {lng, lat, label, me}
+let route = null;                 // {coords, cum, total, steps}
+let mode = 'idle';                // idle | sim | nav
+let pickMode = null;              // 'start' | 'end'
+let follow = true, use3d = true, useCompass = false, compass = null;
+let view = '3d';                  // 3d | fp(1인칭) | top(위에서)
+let spoken = new Set(), simAlong = 0, simSpeed = 6, simTimer = null;
+let lastReroute = 0, camBearing = 0;
+let myPos = null, myHeading = null, watchId = null;
+const markers = {};
+
+/* ================= 지도 준비: 한국어 이름 + 3D 건물(원래 모습) + 경로 선 ================= */
+map.on('load', () => {
+  for (const l of map.getStyle().layers) {
+    if (l.type === 'symbol' && l.layout && l.layout['text-field'] &&
+        JSON.stringify(l.layout['text-field']).includes('name')) {
+      map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name_en']]);
+    }
+  }
+  let layers = map.getStyle().layers;
+  let bld = layers.find(l => l.type === 'fill-extrusion')?.id;
+  if (!bld) {
+    map.addLayer({ id: '3d-buildings', source: 'openmaptiles', 'source-layer': 'building', type: 'fill-extrusion', minzoom: 14,
+      paint: { 'fill-extrusion-color': '#d9d4cc', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 10],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } });
+    bld = '3d-buildings'; layers = map.getStyle().layers;
+  }
+  const afterBld = layers[layers.findIndex(l => l.id === bld) + 1]?.id;
+  try {   // 1인칭으로 고개를 들면 보이는 하늘
+    map.setSky({ 'sky-color': '#8cc8f5', 'horizon-color': '#eef5fb', 'fog-color': '#ffffff',
+      'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9, 'atmosphere-blend': 0 });
+  } catch { }
+
+  ['route', 'done', 'link', 'turn', 'turnHead', 'corner'].forEach(id => map.addSource(id, { type: 'geojson', data: emptyFC() }));
+  // 경로 선은 "건물 아래"에 그려요 → 3D에서 건물 뒤로 가는 길은 건물에 가려져서 실제 길과 딱 맞게 보여요
+  const rl = { 'line-cap': 'round', 'line-join': 'round' };
+  const w = (a, b) => ['interpolate', ['exponential', 1.6], ['zoom'], 13, a, 20, b];
+  map.addLayer({ id: 'link-line', type: 'line', source: 'link', layout: rl,
+    paint: { 'line-color': '#2563eb', 'line-width': w(3, 9), 'line-dasharray': [0.6, 1.6] } }, bld);
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: rl,
+    paint: { 'line-color': '#1e40af', 'line-width': w(7, 22) } }, bld);
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: rl,
+    paint: { 'line-color': '#3b82f6', 'line-width': w(4.5, 15) } }, bld);
+  map.addLayer({ id: 'done-line', type: 'line', source: 'done', layout: rl,
+    paint: { 'line-color': '#a3aab8', 'line-width': w(4.5, 15) } }, bld);
+  map.addLayer({ id: 'turn-casing', type: 'line', source: 'turn', layout: rl,
+    paint: { 'line-color': '#1b1b2f', 'line-width': w(8, 26) } }, bld);
+  map.addLayer({ id: 'turn-line', type: 'line', source: 'turn', layout: rl,
+    paint: { 'line-color': '#ff9f1c', 'line-width': w(5, 17) } }, bld);
+  // 꺾는 코너 화살표 머리
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#ff9f1c'; g.strokeStyle = '#1b1b2f'; g.lineWidth = 5; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(32, 4); g.lineTo(60, 58); g.lineTo(32, 46); g.lineTo(4, 58); g.closePath(); g.stroke(); g.fill();
+  map.addImage('arrowhead', g.getImageData(0, 0, 64, 64));
+  map.addLayer({ id: 'turn-head', type: 'symbol', source: 'turnHead',
+    layout: { 'icon-image': 'arrowhead', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
+      'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.3, 20, 1.2] } }, bld);
+  // 꺾는 코너의 건물을 주황색으로 칠함 → "저 주황 건물에서 꺾는다"가 한눈에 보임
+  map.addLayer({ id: 'corner-bldg', type: 'fill-extrusion', source: 'corner',
+    paint: { 'fill-extrusion-color': '#ff9f1c', 'fill-extrusion-height': ['+', ['get', 'h'], 0.4], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.95 } }, afterBld);
+
+  startWatch();
+});
+
+// 휴대폰: 한 손가락 끌기=이동, 두 손가락 벌리기=확대, 비틀기=돌리기, 두 손가락 위아래=기울이기
+// 컴퓨터: 왼쪽 버튼 끌기=이동, 오른쪽 버튼 끌기=돌리기·기울이기, 휠=확대
+map.dragRotate.enable(); map.touchZoomRotate.enable(); map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
+
+/* ================= 거리·방향 계산 ================= */
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+function dist(a, b) {
+  const dLat = rad(b[1] - a[1]), dLng = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b) {
+  const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1]));
+  const x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0]));
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+function project(p) {
+  const c = route.coords, k = Math.cos(rad(p[1]));
+  let best = { off: Infinity, along: 0 };
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = c[i][1] - p[1];
+    const dx = (c[i + 1][0] - p[0]) * k - ax, dy = c[i + 1][1] - p[1] - ay;
+    const L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy) * 111320;
+    if (off < best.off) best = { off, along: route.cum[i] + t * (route.cum[i + 1] - route.cum[i]) };
+  }
+  return best;
+}
+function pointAt(d) {
+  const c = route.coords, cum = route.cum;
+  d = Math.max(0, Math.min(route.total, d));
+  let i = 0; while (i < c.length - 2 && cum[i + 1] < d) i++;
+  const seg = cum[i + 1] - cum[i], t = seg ? (d - cum[i]) / seg : 0;
+  return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+}
+const routeHeading = along => bearing(pointAt(along), pointAt(along + 15));
+const angleLerp = (a, b, t) => a + ((((b - a) % 360) + 540) % 360 - 180) * t;
+const angDiff = (a, b) => ((b - a + 540) % 360) - 180;          // a에서 b로: +면 오른쪽, -면 왼쪽
+const fmtMin = m => Math.max(1, Math.round(m / WALK_SPEED / 60)) + '분';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ================= 1인칭 카메라 =================
+   지도 카메라는 '화면 가운데 점'을 비스듬히 내려다봐요.
+   그래서 내 눈 위치보다 FP_AHEAD미터 앞을 가운데로 두고, 거의 눕혀서(FP_PITCH) 사람 눈높이 근처에 카메라를 둬요. */
+const FP_PITCH = 80, FP_AHEAD = 22;
+function offsetLL(p, b, m) {
+  const k = Math.cos(rad(p[1]));
+  return [p[0] + m * Math.sin(rad(b)) / (111320 * k), p[1] + m * Math.cos(rad(b)) / 111320];
+}
+function fpCam(eye, b) {
+  const H = map.getCanvas().clientHeight || 700;
+  const camDist = FP_AHEAD / Math.sin(rad(FP_PITCH));
+  const mpp = camDist / (1.5 * H);
+  const zoom = Math.log2(40075016.7 * Math.cos(rad(eye[1])) / (512 * mpp));
+  return { center: offsetLL(eye, b, FP_AHEAD), bearing: b, pitch: FP_PITCH, zoom: Math.min(zoom, 22) };
+}
+const fpEye = () => offsetLL(map.getCenter().toArray(), map.getBearing() + 180, FP_AHEAD);
+function setHeading(b) { view === 'fp' ? map.jumpTo(fpCam(fpEye(), b)) : map.setBearing(b); }
+function animHeading(to, ms) {
+  const from = map.getBearing(), d = ((to - from + 540) % 360) - 180, t0 = performance.now();
+  const step = now => { const t = Math.min(1, (now - t0) / ms); setHeading(from + d * (1 - (1 - t) ** 2)); if (t < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+/* ================= 위쪽 출발/도착 상자 ================= */
+function showPanel(open) {
+  $('top').classList.toggle('collapsed', !open);
+  if (!open) { $('results').innerHTML = ''; document.activeElement?.blur?.(); }
+}
+function refreshTop() {
+  $('acts').style.display = start && end ? 'flex' : 'none';
+  $('topToggle').innerHTML = `🔍 ${esc(start?.label || '출발')} → ${esc(end?.label || '도착')}`;
+}
+$('topToggle').onclick = () => showPanel(true);
+
+/* ================= 장소 검색 (OpenStreetMap Nominatim) ================= */
+async function search(q, target) {
+  if (!q.trim()) return;
+  const b = map.getBounds(), pad = 0.3;
+  const vb = [b.getWest() - pad, b.getNorth() + pad, b.getEast() + pad, b.getSouth() - pad].join(',');
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=ko&viewbox=${vb}&q=${encodeURIComponent(q)}`;
+  const ul = $('results'); ul.innerHTML = '<li>찾는 중…</li>';
+  try {
+    const list = await (await fetch(url)).json();
+    ul.innerHTML = '';
+    if (!list.length) { ul.innerHTML = '<li>못 찾았어요. 다른 이름으로 써 보세요.</li>'; return; }
+    for (const r of list) {
+      const li = document.createElement('li');
+      const name = r.name || r.display_name.split(',')[0];
+      li.innerHTML = `<b>${esc(name)}</b><small>${esc(r.display_name)}</small>`;
+      li.onclick = () => { setPoint(target, +r.lon, +r.lat, name); ul.innerHTML = ''; };
+      ul.appendChild(li);
+    }
+  } catch (e) { ul.innerHTML = '<li>인터넷 연결을 확인해 주세요.</li>'; }
+}
+async function reverseName(lng, lat) {
+  try {
+    const r = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=ko&zoom=18&lat=${lat}&lon=${lng}`)).json();
+    return r.name || (r.display_name || '').split(',').slice(0, 2).join(' ') || '지도에서 고른 곳';
+  } catch { return '지도에서 고른 곳'; }
+}
+
+function setPoint(which, lng, lat, label, opt = {}) {
+  const p = { lng, lat, label, me: !!opt.me };
+  if (which === 'start') { start = p; $('sIn').value = label; } else { end = p; $('eIn').value = label; }
+  markers[which]?.remove(); markers[which] = null;
+  if (!p.me) {   // 내 위치는 사람 모양이 이미 있으니 깃발을 따로 꽂지 않음
+    const el = document.createElement('div'); el.className = 'pin ' + (which === 'start' ? 's' : 'e');
+    el.textContent = which === 'start' ? '출발' : '도착 🏁';
+    markers[which] = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
+  }
+  if (opt.fly !== false) map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 17), duration: 800 });
+  refreshTop();
+}
+
+$('sIn').addEventListener('keydown', e => { if (e.key === 'Enter') search(e.target.value, 'start'); });
+$('eIn').addEventListener('keydown', e => { if (e.key === 'Enter') search(e.target.value, 'end'); });
+$('sPick').onclick = () => togglePick('start');
+$('ePick').onclick = () => togglePick('end');
+function togglePick(w) {
+  pickMode = pickMode === w ? null : w;
+  $('sPick').classList.toggle('pick-on', pickMode === 'start');
+  $('ePick').classList.toggle('pick-on', pickMode === 'end');
+  if (pickMode) { showPanel(false); toast(`지도에서 <b>${w === 'start' ? '출발' : '도착'}</b>할 곳을 눌러 주세요`); }
+}
+map.on('click', async e => {
+  if (!pickMode) { if (!$('top').classList.contains('collapsed')) showPanel(false); return; }   // 지도를 누르면 지도만 보이게
+  const w = pickMode; togglePick(w);
+  const { lng, lat } = e.lngLat;
+  setPoint(w, lng, lat, '지도에서 고른 곳', { fly: false });
+  showPanel(true);
+  const name = await reverseName(lng, lat);
+  const p = w === 'start' ? start : end;
+  if (p && p.lng === lng && p.lat === lat) { p.label = name; $(w === 'start' ? 'sIn' : 'eIn').value = name; refreshTop(); }
+});
+
+/* ================= 내 위치 (사람 모양) ================= */
+// 위치는 이 브라우저 안에서만 쓰이고, 길을 찾을 때 길찾기 서버에 출발 좌표로만 보내져요. 어디에도 저장하지 않아요.
+const posWaiters = [];
+function startWatch() {
+  if (!navigator.geolocation || watchId != null) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    const first = !myPos;
+    myPos = [p.coords.longitude, p.coords.latitude];
+    if (p.coords.heading != null && !isNaN(p.coords.heading) && (p.coords.speed || 0) > 0.6) myHeading = p.coords.heading;
+    posWaiters.splice(0).forEach(f => f.ok(myPos));
+    onMyPos(first);
+  }, err => {
+    posWaiters.splice(0).forEach(f => f.no(err));
+    if (err.code === 1) { navigator.geolocation.clearWatch(watchId); watchId = null; }   // 거절하면 다시 묻지 않음
+  }, { enableHighAccuracy: true, maximumAge: 2000 });
+}
+function getPos() {
+  if (myPos) return Promise.resolve(myPos);
+  startWatch();
+  return new Promise((ok, no) => {
+    const f = { ok, no }; posWaiters.push(f);
+    setTimeout(() => { const i = posWaiters.indexOf(f); if (i >= 0) { posWaiters.splice(i, 1); no(new Error('timeout')); } }, 15000);
+  });
+}
+function onMyPos(first) {
+  if (mode === 'nav') return update(myPos, true);
+  if (mode === 'idle') showMe(myPos, useCompass && compass != null ? compass : myHeading);
+  if (!start || start.me) {
+    if (!start) setPoint('start', myPos[0], myPos[1], '지금 내 위치', { me: true, fly: false });
+    else { start.lng = myPos[0]; start.lat = myPos[1]; }
+  }
+  if (first && !route) {
+    if (end) {
+      const b = new maplibregl.LngLatBounds(myPos, myPos); b.extend([end.lng, end.lat]);
+      map.fitBounds(b, { padding: { top: 140, bottom: 80, left: 60, right: 90 }, maxZoom: 17.5, duration: 1000 });
+    } else map.easeTo({ center: myPos, zoom: 17.5, duration: 1000 });
+  }
+}
+function showMe(pos, heading) {
+  if (!markers.me) {
+    const dot = document.createElement('div'); dot.className = 'meDot';
+    dot.innerHTML = '<svg viewBox="0 0 60 60"><path class="cone" d="M30 30 L13 3 A32 32 0 0 1 47 3 Z" fill="rgba(58,134,255,.42)"/><circle cx="30" cy="30" r="8" fill="#3a86ff" stroke="#fff" stroke-width="3"/></svg>';
+    const man = document.createElement('div'); man.className = 'meMan';
+    man.innerHTML = '<svg viewBox="0 0 24 40"><g stroke="#1b1b2f" stroke-width="1.6"><rect x="7" y="1" width="10" height="10" fill="#f0c393"/><rect x="5" y="11" width="14" height="14" fill="#3a86ff"/><rect x="1.5" y="12" width="3.5" height="11" fill="#3a86ff"/><rect x="19" y="12" width="3.5" height="11" fill="#3a86ff"/><rect x="6" y="25" width="5.5" height="13" fill="#334155"/><rect x="12.5" y="25" width="5.5" height="13" fill="#334155"/></g></svg>';
+    markers.me = new maplibregl.Marker({ element: dot, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pos).addTo(map);
+    markers.man = new maplibregl.Marker({ element: man, anchor: 'bottom', offset: [0, 2] }).setLngLat(pos).addTo(map);
+  }
+  markers.me.setLngLat(pos).setRotation(heading || 0);
+  markers.man.setLngLat(pos);
+  markers.me.getElement().querySelector('.cone').style.display = heading == null ? 'none' : '';
+  const hide = view === 'fp' ? 'hidden' : '';   // 1인칭일 땐 내가 곧 그 사람이라 안 보임
+  markers.me.getElement().style.visibility = hide; markers.man.getElement().style.visibility = hide;
+}
+
+$('sGps').onclick = async () => {
+  toast('내 위치를 찾는 중…');
+  try { const p = await getPos(); setPoint('start', p[0], p[1], '지금 내 위치', { me: true }); $('toast').style.display = 'none'; }
+  catch { toast('위치를 못 찾았어요.<br>출발지 이름을 직접 써 주세요.'); }
+};
+$('bMe').onclick = async () => {
+  follow = true;
+  if (mode !== 'idle') return;
+  try { const p = await getPos(); showMe(p, myHeading); map.easeTo(view === 'fp' ? fpCam(p, map.getBearing()) : { center: p, zoom: 17.5 }); }
+  catch { toast('위치를 못 찾았어요.<br>휴대폰의 위치(GPS)가 켜져 있는지 확인해 주세요.'); }
+};
+
+/* ================= 길 찾기 (걷기 경로) ================= */
+$('go').onclick = () => findRoute();
+async function findRoute(from) {
+  const s = from || (start?.me && myPos ? myPos : [start?.lng, start?.lat]);
+  if (s[0] == null || !end) { toast('출발지와 도착지를 먼저 골라 주세요'); return false; }
+  if (!from) toast('길을 찾는 중…');
+  const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${s[0]},${s[1]};${end.lng},${end.lat}?overview=full&geometries=geojson&steps=true`;
+  try {
+    const data = await (await fetch(url)).json();
+    if (!data.routes?.length) throw 0;
+    setRoute(data.routes[0], s);
+    $('toast').style.display = 'none';
+    return true;
+  } catch { toast('걸어서 가는 길을 못 찾았어요.<br>조금 다른 곳으로 골라 보세요.'); return false; }
+}
+
+function setRoute(r, from) {
+  const coords = r.geometry.coordinates;
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + dist(coords[i - 1], coords[i]));
+  route = { coords, cum, total: cum[cum.length - 1], steps: [] };
+  buildSteps(r.legs[0].steps);
+  spoken = new Set(); shownKey = ''; peekIdx = -1;
+  map.getSource('route').setData(lineFC(coords));
+  map.getSource('done').setData(emptyFC());
+  // 실제 출발·도착 지점과 길 사이를 점선으로 이어 줌 (건물 안이나 길 건너에서 시작할 때)
+  const links = [];
+  const to = [end.lng, end.lat];
+  if (dist(from, coords[0]) > 3) links.push(lineFC([from, coords[0]]));
+  if (dist(coords.at(-1), to) > 3) links.push(lineFC([coords.at(-1), to]));
+  map.getSource('link').setData({ type: 'FeatureCollection', features: links });
+
+  showPanel(false);
+  $('guide').style.display = 'block'; document.body.classList.add('guiding');
+  $('gTime').textContent = `🚶 걸어서 ${fmtMin(route.total)}`;
+  showStep(0, 0, true);
+  setBtns();
+  loadLandmarks();
+  if (mode !== 'idle') return;   // 안내 중 길을 다시 찾을 땐 화면을 그대로 둠
+  const b = new maplibregl.LngLatBounds();
+  coords.forEach(c => b.extend(c)); b.extend(from); b.extend(to);
+  map.fitBounds(b, { padding: { top: 70, bottom: 190, left: 40, right: 80 }, pitch: use3d ? 50 : 0, duration: 1200 });
+}
+
+/* ================= 코너 정보 만들기 ================= */
+const CIRCLED = '①②③④⑤⑥';
+const isTurnStep = s => s.type === 'arrive' || (s.inB != null && (Math.abs(s.delta) >= 20 || /roundabout|rotary/.test(s.type)));
+
+function buildSteps(raw) {
+  const sum = raw.reduce((a, s) => a + s.distance, 0) || 1;
+  let acc = 0;
+  const all = raw.map(st => { const o = { raw: st, startDist: acc * route.total / sum, loc: st.maneuver.location, type: st.maneuver.type }; acc += st.distance; return o; });
+  all.at(-1).startDist = route.total;
+  // 지나치는 모든 갈래길(골목)
+  const allJ = [];
+  for (const st of raw) for (const x of (st.intersections || []).slice(1))
+    if (x.bearings && x.bearings.length >= 3) allJ.push({ loc: x.location, along: project(x.location).along });
+  // 횡단보도처럼 바짝 붙은 갈래는 골목 하나로 셈 (15m 안은 하나로)
+  allJ.sort((a, b) => a.along - b.along);
+  const juncs = [];
+  for (const x of allJ) if (!juncs.length || x.along - juncs.at(-1).along >= 15) juncs.push(x);
+  all.forEach(s => {
+    if (s.type === 'depart' || s.type === 'arrive') return;
+    s.inB = bearing(pointAt(s.startDist - 12), pointAt(s.startDist));
+    s.delta = angDiff(s.inB, bearing(pointAt(s.startDist), pointAt(s.startDist + 12)));
+    const here = (s.raw.intersections || [])[0];
+    s.isJunction = !here || !here.bearings || here.bearings.length >= 3;
+  });
+  // 정말 방향을 바꾸는 곳(+도착)만 안내 → 이름만 바뀌는 곳은 건너뜀
+  route.steps = all.filter(isTurnStep);
+  route.steps.forEach((s, j) => {
+    const prev = j ? route.steps[j - 1].startDist : 0;
+    s.passed = juncs.filter(x => x.along > prev + 3 && x.along < s.startDist - 3);
+    s.arrow = s.type === 'arrive' ? null : arrowSvg(s.delta);
+  });
+}
+
+// 실제 꺾는 각도대로 그린 화살표
+function arrowSvg(delta) {
+  const r = rad(delta), ex = 50 + 34 * Math.sin(r), ey = 52 - 34 * Math.cos(r);
+  const tx = ex + 14 * Math.sin(r), ty = ey - 14 * Math.cos(r);
+  const lx = ex - 11 * Math.cos(r), ly = ey - 11 * Math.sin(r), rx = ex + 11 * Math.cos(r), ry = ey + 11 * Math.sin(r);
+  return `<svg viewBox="0 0 100 100"><path d="M50 94 L50 52 L${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>` +
+    `<path d="M${tx.toFixed(1)} ${ty.toFixed(1)} L${lx.toFixed(1)} ${ly.toFixed(1)} L${rx.toFixed(1)} ${ry.toFixed(1)} Z" fill="#fff"/></svg>`;
+}
+
+/* 한눈에 보는 코너 그림: 아래에서 걸어 올라가다 → 번호 골목을 지나 → 주황 건물 모서리에서 꺾음 */
+function cornerSvg(s, nLeft) {
+  const road = (pts, w, c) => `<polyline points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="butt"/>`;
+  const me = '<rect x="45" y="87" width="10" height="10" fill="#3a86ff" stroke="#1b1b2f" stroke-width="2"/>';
+  if (s.type === 'arrive') {
+    return `<svg viewBox="0 0 100 100">${road([[50, 100], [50, 40]], 20, '#1b1b2f')}${road([[50, 100], [50, 40]], 15, '#fff')}` +
+      `${road([[50, 92], [50, 44]], 6, '#3b82f6')}<text x="50" y="36" font-size="30" text-anchor="middle">🏁</text>${me}</svg>`;
+  }
+  const cx = 50, cy = 40, r = rad(s.delta), L = 46;
+  const out = [cx + L * Math.sin(r), cy - L * Math.cos(r)];
+  let svg = '<svg viewBox="0 0 100 100">';
+  const streets = [[[50, 104], [cx, cy], out]];
+  if (s.isJunction && Math.abs(s.delta) >= 20) streets.push([[cx, cy], [cx, -4]]);
+  // 지나칠 골목들 (가로로 지나가는 짧은 길 + 번호)
+  const n = Math.min(nLeft, 4), ys = [];
+  for (let k = 0; k < n; k++) ys.push(84 - k * ((84 - cy - 14) / Math.max(1, n)));
+  ys.forEach(y => streets.push([[22, y], [78, y]]));
+  streets.forEach(p => svg += road(p, 17, '#1b1b2f'));
+  streets.forEach(p => svg += road(p, 12, '#fff'));
+  // 꺾는 쪽 안쪽 모서리의 건물 (지도에서도 같은 주황색)
+  if (Math.abs(s.delta) >= 20) {
+    // 지도에서 찾은 건물이 있으면 그 건물이 실제로 있는 쪽, 없으면 꺾는 쪽 안쪽 모서리
+    let mid = s.delta > 0 ? (s.delta + 180) / 2 : (s.delta - 180) / 2;
+    if (s.bld) {   // 길과 겹치지 않게, 건물이 있는 칸(길과 길 사이)의 한가운데에 그림
+      const cuts = [-180, s.delta, 180].concat(s.isJunction ? [0] : []).sort((a, b) => a - b);
+      for (let k = 0; k < cuts.length - 1; k++) if (s.bld.rel >= cuts[k] && s.bld.rel <= cuts[k + 1]) mid = (cuts[k] + cuts[k + 1]) / 2;
+    }
+    mid = rad(mid);
+    const bx = cx + 25 * Math.sin(mid), by = cy - 25 * Math.cos(mid);
+    svg += `<rect x="${(bx - 13).toFixed(1)}" y="${(by - 13).toFixed(1)}" width="26" height="26" fill="#ff9f1c" stroke="#1b1b2f" stroke-width="3"/>`;
+    if (s.land) svg += `<text x="${bx.toFixed(1)}" y="${(by + 7).toFixed(1)}" font-size="18" text-anchor="middle">${s.land.icon}</text>`;
+  }
+  ys.forEach((y, k) => svg += `<rect x="80" y="${y - 8}" width="16" height="16" fill="#fff" stroke="#1b1b2f" stroke-width="2"/><text x="88" y="${y + 5}" font-size="12" font-weight="900" text-anchor="middle">${k + 1}</text>`);
+  // 내가 갈 길 (파랑) + 꺾는 화살표 (주황)
+  const end2 = [cx + (L - 12) * Math.sin(r), cy - (L - 12) * Math.cos(r)];
+  svg += road([[50, 92], [cx, cy], end2], 6, '#3b82f6');
+  const tip = [cx + (L - 2) * Math.sin(r), cy - (L - 2) * Math.cos(r)], cr = Math.cos(r), sr = Math.sin(r);
+  const bl = [end2[0] - 8 * cr, end2[1] - 8 * sr], br = [end2[0] + 8 * cr, end2[1] + 8 * sr];
+  svg += `<path d="M${tip.map(v => v.toFixed(1)).join(' ')} L${bl.map(v => v.toFixed(1)).join(' ')} L${br.map(v => v.toFixed(1)).join(' ')} Z" fill="#ff9f1c" stroke="#1b1b2f" stroke-width="2.5" stroke-linejoin="round"/>`;
+  return svg + me + '</svg>';
+}
+
+/* 코너 옆 가게·건물 이름 가져오기 (OpenStreetMap Overpass) */
+const POI_ICON = { cafe: '☕', convenience: '🏪', bank: '🏦', pharmacy: '💊', restaurant: '🍽️', fast_food: '🍔', hospital: '🏥', clinic: '🏥', school: '🏫', police: '🚓', post_office: '📮', church: '⛪', fuel: '⛽', parking: '🅿️' };
+async function loadLandmarks() {
+  const myRoute = route;
+  const turns = route.steps.filter(s => s.inB != null && Math.abs(s.delta) >= 20).slice(0, 40);
+  if (!turns.length) return;
+  const q = '[out:json][timeout:20];(' + turns.map(s =>
+    `nwr(around:30,${s.loc[1]},${s.loc[0]})[name][~"^(shop|amenity|tourism|leisure|office|healthcare)$"~"."];`).join('') + ');out center 400;';
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q)
+    });
+    const data = await res.json();
+    if (route !== myRoute) return;
+    const pois = data.elements.map(e => ({
+      name: String(e.tags['name:ko'] || e.tags.name).slice(0, 40), ll: [e.lon ?? e.center?.lon, e.lat ?? e.center?.lat],
+      icon: POI_ICON[e.tags.amenity] || POI_ICON[e.tags.shop] || (e.tags.shop ? '🛍️' : '📍')
+    })).filter(p => p.ll[0] != null && p.name);
+    for (const s of turns) {
+      let best = null, score = Infinity;
+      for (const p of pois) {
+        const d = dist(s.loc, p.ll); if (d > 30) continue;
+        const rel = angDiff(s.inB, bearing(s.loc, p.ll));
+        const sc = d - (Math.sign(rel) === Math.sign(s.delta) ? 10 : 0);   // 꺾는 쪽 가게를 더 좋아함
+        if (sc < score) { score = sc; best = p; }
+      }
+      if (best) s.land = best;
+    }
+    shownKey = '';
+    showStep(curIdx, curAlong);
+  } catch { /* 가게 정보가 없어도 길 안내는 그대로 됨 */ }
+}
+
+/* 꺾는 코너의 건물 찾기: 지도 데이터에서 코너 안쪽 모서리에 붙은 건물 */
+function findCornerBuilding(s) {
+  let feats; try { feats = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }); } catch { return null; }
+  const k = Math.cos(rad(s.loc[1])) * 111320, P = ll => [(ll[0] - s.loc[0]) * k, (ll[1] - s.loc[1]) * 111320];
+  let best = null, bestSc = Infinity;
+  for (const f of feats) {
+    const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of polys) {
+      const ring = poly[0].map(P);
+      if (Math.hypot(...ring[0]) > 150) continue;
+      let md = Infinity, cxs = 0, cys = 0;
+      for (let i = 0; i < ring.length - 1; i++) {
+        const [ax, ay] = ring[i], [bx, by] = ring[i + 1], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+        const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+        md = Math.min(md, Math.hypot(ax + t * dx, ay + t * dy));
+        cxs += ax; cys += ay;
+      }
+      if (md > 30) continue;
+      const n = ring.length - 1, rel = angDiff(s.inB, (deg(Math.atan2(cxs / n, cys / n)) + 360) % 360);
+      const inner = Math.sign(rel) === Math.sign(s.delta) && Math.abs(rel) > Math.abs(s.delta) * 0.6;
+      const sc = md + (inner ? 0 : 35);
+      if (sc < bestSc) {
+        // 꼭짓점 순서를 반시계 방향으로 맞춰야 3D로 그려져요
+        let area = 0; const o = poly[0];
+        for (let i = 0; i < o.length - 1; i++) area += o[i][0] * o[i + 1][1] - o[i + 1][0] * o[i][1];
+        bestSc = sc; best = { type: 'Feature', rel, properties: { h: f.properties.render_height ?? 10 }, geometry: { type: 'Polygon', coordinates: [area < 0 ? [...o].reverse() : o] } };
+      }
+    }
+  }
+  return bestSc < 40 ? best : null;
+}
+function highlightCorner(s) {
+  const src = map.getSource('corner'); if (!src) return;
+  if (!s || s.inB == null || Math.abs(s.delta) < 20) return src.setData(emptyFC());
+  if (!s.bld) {
+    s.bld = findCornerBuilding(s) || undefined;
+    if (s.bld && route.steps[curIdx] === s) $('gPic').innerHTML = cornerSvg(s, s.passed.filter(p => p.along > curAlong + 3).length);   // 그림도 진짜 건물 쪽으로
+  }
+  src.setData(s.bld ? { type: 'FeatureCollection', features: [s.bld] } : emptyFC());
+}
+// 건물 데이터가 늦게 들어오면 다시 찾아봄
+map.on('idle', () => {
+  const s = route?.steps[curIdx];
+  if (s && s.inB != null && !s.bld && (s.bldTry = (s.bldTry || 0) + 1) <= 6) highlightCorner(s);
+});
+
+/* 안내 카드 + 지도 위 코너 표시 */
+let shownKey = '', curIdx = 0, curAlong = 0, peekIdx = -1;
+function showStep(i, along = 0, force = false) {
+  const s = route.steps[i];
+  curIdx = i; curAlong = along;
+  const rest = s.passed.filter(p => p.along > along + 3);
+  const key = i + ':' + rest.length;
+  if (key === shownKey && !force) return;
+  shownKey = key;
+  $('gPic').innerHTML = cornerSvg(s, rest.length);
+  $('gLand').innerHTML = s.land ? `${s.land.icon} ${esc(s.land.name)}` : '';
+
+  markers.turn?.remove(); markers.turn = null;
+  (markers.junc || []).forEach(m => m.remove()); markers.junc = [];
+  map.getSource('turn')?.setData(emptyFC());
+  map.getSource('turnHead')?.setData(emptyFC());
+  highlightCorner(s);
+  if (s.inB == null) return;
+
+  // ① 코너에 큰 주황 화살표: 코너 20m 앞에서 들어와서 꺾여 나가는 모양 그대로 (실제 길 위에)
+  const a = s.startDist - 20, b = Math.min(route.total, s.startDist + 16);
+  const line = [pointAt(a)];
+  route.coords.forEach((c, k) => { if (route.cum[k] > a && route.cum[k] < b) line.push(c); });
+  line.push(pointAt(b));
+  map.getSource('turn')?.setData(lineFC(line));
+  map.getSource('turnHead')?.setData({ type: 'Feature', properties: { b: bearing(pointAt(b - 4), pointAt(b)) }, geometry: { type: 'Point', coordinates: pointAt(b) } });
+
+  // ② 지나칠 골목에 1 2 3 번호
+  const showNums = s.isJunction && rest.length <= 4;
+  if (showNums) rest.forEach((p, k) => {
+    const el = document.createElement('div'); el.className = 'junc'; el.textContent = k + 1;
+    markers.junc.push(new maplibregl.Marker({ element: el }).setLngLat(p.loc).addTo(map));
+  });
+  const el = document.createElement('div');
+  el.innerHTML = `<div class="turn">${s.land ? s.land.icon : ''}<span class="tarr">${s.arrow}</span></div>`;
+  markers.turn = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -14] }).setLngLat(s.loc).addTo(map);
+}
+
+/* 👀 코너 보기: 누를 때마다 다음 코너 앞에 서서 바라봄 */
+$('bCorner').onclick = () => {
+  const turns = route.steps.map((s, i) => i).filter(i => route.steps[i].inB != null);
+  if (!turns.length) return toast('꺾는 곳이 없어요. 쭉 가면 돼요!');
+  const from = peekIdx >= 0 ? peekIdx : curIdx - 1;
+  const i = turns.find(k => k > from) ?? turns.find(k => k >= curIdx) ?? turns[0];
+  peekIdx = i;
+  const s = route.steps[i];
+  if (mode !== 'idle') follow = false;
+  showStep(i, i ? route.steps[i - 1].startDist : 0, true);
+  if (view === 'fp') map.flyTo({ ...fpCam(pointAt(s.startDist - FP_AHEAD), s.inB), duration: 1500 });
+  else map.flyTo({ center: s.loc, zoom: 18.4, pitch: use3d ? 55 : 0, bearing: s.inB, duration: 1500 });   // 코너와 코너 건물이 한 화면에
+};
+$('bClose').onclick = () => {
+  stopAll(); route = null;
+  ['route', 'done', 'link', 'turn', 'turnHead', 'corner'].forEach(id => map.getSource(id)?.setData(emptyFC()));
+  markers.turn?.remove(); (markers.junc || []).forEach(m => m.remove()); markers.junc = [];
+  $('guide').style.display = 'none'; document.body.classList.remove('guiding');
+  showPanel(true);
+};
+
+/* ================= 안내 진행 (미리 걷기·실제 걷기 공통) ================= */
+function turnWord(s) {
+  if (s.type === 'arrive') return '도착이에요';
+  if (/roundabout|rotary/.test(s.type)) return '둥근 교차로를 돌아서 가세요';
+  const a = Math.abs(s.delta), side = s.delta > 0 ? '오른쪽' : '왼쪽';
+  return (s.land ? s.land.name + ' 있는 곳에서 ' : '') + (a < 50 ? `살짝 ${side}으로 가세요` : a < 150 ? `${side}으로 꺾으세요` : '뒤로 돌아서 가세요');
+}
+function update(pos, smooth) {
+  const pr = project(pos);
+  if (mode === 'nav' && pr.off > OFF_ROUTE_M) return reroute(pos);
+  const along = pr.along;
+  let i = route.steps.findIndex(s => s.startDist > along + 3);
+  if (i < 0) i = route.steps.length - 1;
+  const next = route.steps[i], d = next.startDist - along;
+  if (peekIdx < 0 || follow) { peekIdx = -1; showStep(i, along); }
+  // 코너 건물이 아직 안 칠해졌으면, 가까워졌을 때 1초마다 다시 찾아봄
+  if (next.inB != null && !next.bld && d < 150 && performance.now() - (next.bldAt || 0) > 1000) { next.bldAt = performance.now(); highlightCorner(next); }
+  // 소리 안내: 거리(미터) 대신 "몇 번째 골목", "어느 가게에서"
+  const n = next.passed.filter(p => p.along > along + 3).length;
+  if (d < 18 && !spoken.has(i + 'n')) { spoken.add(i + 'n'); spoken.add(i + 'p'); speak(next.type === 'arrive' ? '곧 도착이에요' : '여기서 ' + turnWord(next)); }
+  else if (d < 70 && !spoken.has(i + 'p') && next.type !== 'arrive') { spoken.add(i + 'p'); speak((n ? `골목 ${n}개를 지나서 ` : '곧 ') + turnWord(next)); }
+  $('gTime').textContent = `🚶 남은 시간 ${fmtMin(route.total - along)}`;
+
+  // 가는 방향이 항상 화면 위쪽이 되도록 지도를 돌림
+  const target = (useCompass && compass != null) ? compass : routeHeading(along);
+  camBearing = angleLerp(camBearing, target, smooth ? 0.15 : 1);
+  showMe(pos, camBearing);
+  map.getSource('done').setData(lineFC(route.coords.slice(0, Math.max(1, route.cum.findIndex(c => c >= along))).concat([pointAt(along)])));
+  if (follow) {
+    const near = next.inB != null && d < 45;
+    const cam = view === 'fp' ? fpCam(pos, camBearing)
+      : { center: pos, bearing: camBearing, pitch: use3d ? (near ? 68 : 62) : 0, zoom: near ? 19 : 18.3 };
+    mode === 'sim' ? map.jumpTo(cam) : map.easeTo({ ...cam, duration: 900 });
+  }
+  if (route.total - along < 10) arrived();
+}
+
+function speak(t) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1;
+  speechSynthesis.speak(u);
+}
+
+function arrived() {
+  const m = mode; stopAll();
+  showStep(route.steps.length - 1, route.total, true);
+  $('gTime').textContent = '🏁 도착!';
+  if (m === 'nav') speak('목적지에 도착했어요. 수고하셨어요!');
+}
+
+function setBtns() {
+  const idle = mode === 'idle';
+  $('bSim').style.display = mode === 'nav' ? 'none' : '';
+  $('bSim').textContent = mode === 'sim' ? `⏩ ${simSpeed}배` : '▶ 미리 걷기';
+  $('bNav').style.display = idle ? '' : 'none';
+  $('bStop').style.display = idle ? 'none' : '';
+  $('bClose').style.display = idle ? '' : 'none';
+  $('arms').classList.toggle('walk', !idle);
+}
+
+/* 미리 걸어보기: 사람이 가는 길을 따라 걸어감 */
+$('bSim').onclick = () => {
+  if (mode === 'sim') { simSpeed = simSpeed === 6 ? 15 : simSpeed === 15 ? 2 : 6; return setBtns(); }
+  stopAll(); keepAwake(); mode = 'sim'; follow = true; simAlong = 0; spoken = new Set(); peekIdx = -1;
+  camBearing = routeHeading(0); setBtns();
+  let last = performance.now();
+  const tick = now => {
+    if (mode !== 'sim') return;
+    simAlong += WALK_SPEED * simSpeed * (now - last) / 1000; last = now;
+    update(pointAt(simAlong), true);
+    if (mode === 'sim') simTimer = requestAnimationFrame(tick);
+  };
+  simTimer = requestAnimationFrame(tick);
+};
+
+/* 실제 안내: GPS로 내 위치를 따라감 */
+$('bNav').onclick = () => {
+  if (!navigator.geolocation) return toast('이 기기는 위치를 지원하지 않아요');
+  stopAll(); keepAwake(); mode = 'nav'; follow = true; spoken = new Set(); peekIdx = -1; setBtns();
+  speak('출발! 파란 선을 따라 걸어가세요');
+  if (myPos) update(myPos, false);
+  else { toast('내 위치를 찾는 중…'); getPos().then(() => $('toast').style.display = 'none').catch(() => toast('위치를 못 받고 있어요.<br>밖으로 나가거나 GPS를 켜 주세요.')); }
+};
+
+async function reroute(pos) {
+  if (Date.now() - lastReroute < 15000) return;
+  lastReroute = Date.now();
+  speak('길에서 벗어났어요. 새 길을 찾을게요.');
+  const keep = mode;
+  if (await findRoute(pos)) { mode = keep; setBtns(); }
+}
+
+/* 안내 중에는 화면이 꺼지지 않게 */
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode !== 'idle') keepAwake(); });
+
+function stopAll() {
+  mode = 'idle';
+  if (wakeLock) wakeLock.release().catch(() => {}), wakeLock = null;
+  if (simTimer) cancelAnimationFrame(simTimer), simTimer = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (myPos) showMe(myPos, myHeading);          // 사람은 다시 진짜 내 위치로
+  else if (markers.me) { markers.me.remove(); markers.man.remove(); markers.me = markers.man = null; }
+  setBtns();
+}
+$('bStop').onclick = stopAll;
+
+/* 손으로 지도를 움직이면 잠시 따라가기를 멈춤 → 내 위치 버튼으로 다시 */
+function userMoved(what) {
+  if (useCompass) { useCompass = false; $('bCompass').classList.remove('on'); }
+  if (mode !== 'idle' && follow) { follow = false; toast(`지도를 ${what}.<br>📍 <b>내 위치</b>를 누르면 다시 따라가요`); }
+}
+map.on('dragstart', e => { if (e.originalEvent) userMoved('움직였어요'); });
+map.on('rotatestart', e => { if (e.originalEvent) userMoved('돌렸어요'); });
+
+/* 북쪽 버튼: 바늘은 항상 진짜 북쪽을 가리킴 */
+map.on('rotate', () => { $('needle').style.transform = `rotate(${-map.getBearing()}deg)`; });
+$('bNorth').onclick = () => { userMoved('돌렸어요'); animHeading(0, 600); };
+
+/* ================= 친구에게 공유 ================= */
+async function shareLink() {
+  if (location.protocol === 'file:') return toast('인터넷에 올린 주소에서 눌러 주세요.');
+  const u = new URL(location.origin + location.pathname);
+  let text = '길치도 길 안 잃는 3D 길찾기 지도야!';
+  if (end) {   // 도착지만 담아요 (내 위치는 보내지 않아요)
+    u.searchParams.set('to', end.lat.toFixed(6) + ',' + end.lng.toFixed(6));
+    u.searchParams.set('name', end.label);
+    text = `'${end.label}'까지 오는 길이야. 링크 열고 '길 찾기' 누르면 3D로 안내해 줘!`;
+  }
+  const url = u.toString();
+  if (navigator.share) { try { await navigator.share({ title: '길치 3D 길찾기', text, url }); } catch { } return; }
+  try { await navigator.clipboard.writeText(text + '\n' + url); toast('링크를 복사했어요!<br>카톡 대화창에 <b>붙여넣기(Ctrl+V)</b> 하세요.'); }
+  catch { prompt('아래 링크를 복사해서 친구에게 보내세요', url); }
+}
+$('shareTop').onclick = shareLink;
+
+// 친구가 보낸 링크로 열었을 때: 도착지 자동 설정
+const qp = new URLSearchParams(location.search);
+const sharedTo = (qp.get('to') || '').split(',').map(Number);
+const fromFriend = sharedTo.length === 2 && sharedTo.every(Number.isFinite) && Math.abs(sharedTo[0]) <= 90 && Math.abs(sharedTo[1]) <= 180;
+if (fromFriend) {
+  const [la, ln] = sharedTo, nm = (qp.get('name') || '친구가 보낸 곳').slice(0, 60);
+  map.jumpTo({ center: [ln, la] });
+  map.once('load', () => setPoint('end', ln, la, nm));
+}
+
+// 처음 한 번만: 조작 방법 알려 주기
+if (!fromFriend) setTimeout(() => {
+  const phone = matchMedia('(pointer: coarse)').matches;
+  toast(phone ? '두 손가락으로 <b>비틀면</b> 돌아가고<br>두 손가락으로 <b>위아래로 밀면</b> 기울어져요'
+              : '<b>왼쪽 버튼</b> 끌기: 움직이기<br><b>오른쪽 버튼</b> 끌기: 돌리기·기울이기<br><b>휠</b>: 크게·작게', 4500);
+}, 1500);
+
+/* ================= 3D → 1인칭 → 위에서 보기 ================= */
+const VIEW_LABEL = { '3d': '<b>🏙️</b>3D', fp: '<b>👁️</b>1인칭', top: '<b>🗺️</b>위에서' };
+const HANDLERS = ['dragPan', 'dragRotate', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'touchPitch'];
+$('b3d').onclick = () => setView(view === '3d' ? 'fp' : view === 'fp' ? 'top' : '3d');
+function setView(v) {
+  const was = view;
+  view = v; use3d = v !== 'top';
+  $('b3d').innerHTML = VIEW_LABEL[v];
+  $('b3d').classList.toggle('on', v !== 'top');
+  $('arms').classList.toggle('on', v === 'fp');
+  HANDLERS.forEach(h => v === 'fp' ? map[h].disable() : map[h].enable());   // 1인칭은 아래 전용 조작으로
+  if (markers.me) showMe(markers.me.getLngLat().toArray(), mode === 'idle' ? myHeading : camBearing);
+  if (mode !== 'idle' && follow) return;   // 안내 중이면 다음 움직임 때 알아서 바뀜
+  if (v === 'fp') {
+    const eye = myPos && mode === 'idle' ? myPos : map.getCenter().toArray();
+    map.easeTo({ ...fpCam(eye, map.getBearing()), duration: 1000 });
+    toast('👁️ <b>1인칭</b><br>좌우로 끌면 고개를 돌리고<br>위로 끌면 앞으로 걸어가요', 3500);
+  } else {
+    const z = was === 'fp' ? 17.5 : map.getZoom();
+    const c = was === 'fp' ? fpEye() : map.getCenter();
+    map.easeTo({ center: c, zoom: z, pitch: v === '3d' ? 60 : 0, duration: 800 });
+  }
+}
+// 1인칭 조작: 손가락·마우스 하나로 — 좌우로 끌기=고개 돌리기, 위아래로 끌기=걷기, 휠=걷기
+function fpMove(fwd, turn) { const b = map.getBearing() + turn; map.jumpTo(fpCam(offsetLL(fpEye(), b, fwd), b)); }
+let fpDrag = null;
+const mapBox = map.getCanvasContainer();
+mapBox.addEventListener('pointerdown', e => { if (view === 'fp' && !fpDrag) fpDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, mouse: e.pointerType === 'mouse' }; });
+window.addEventListener('pointermove', e => {
+  if (!fpDrag || e.pointerId !== fpDrag.id) return;
+  const dx = e.clientX - fpDrag.x, dy = e.clientY - fpDrag.y;
+  if (!fpDrag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!fpDrag.moved) { fpDrag.moved = true; userMoved('움직였어요'); }
+  fpDrag.x = e.clientX; fpDrag.y = e.clientY;
+  fpMove(-dy * 0.12, (fpDrag.mouse ? 1 : -1) * dx * 0.25);
+});
+['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, e => { if (fpDrag && e.pointerId === fpDrag.id) fpDrag = null; }));
+mapBox.addEventListener('wheel', e => { if (view !== 'fp') return; e.preventDefault(); userMoved('움직였어요'); fpMove(-Math.sign(e.deltaY) * 3, 0); }, { passive: false });
+
+/* ================= 폰이 향한 방향대로 지도 돌리기 ================= */
+$('bCompass').onclick = async () => {
+  if (!useCompass && typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+    try { if (await DeviceOrientationEvent.requestPermission() !== 'granted') return toast('방향 권한이 필요해요'); }
+    catch { return toast('방향 권한이 필요해요'); }
+  }
+  useCompass = !useCompass;
+  $('bCompass').classList.toggle('on', useCompass);
+  toast(useCompass ? '폰을 든 방향대로 지도가 돌아가요<br><small>(휴대폰에서만 작동해요)</small>' : '가는 길 방향이 위쪽이 되도록 돌아가요');
+};
+function onOrient(e) {
+  if (e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) compass = (360 - e.alpha) % 360;
+  if (useCompass && compass != null && mode === 'idle') { setHeading(compass); if (myPos && markers.me) markers.me.setRotation(compass); }
+}
+window.addEventListener('deviceorientationabsolute', onOrient);
+window.addEventListener('deviceorientation', onOrient);
+
+/* ================= 알림 ================= */
+let toastT;
+function toast(html, ms = 2800) {
+  const t = $('toast'); t.innerHTML = html; t.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', ms);
+}
+refreshTop();
+</script>
+</body>
+</html>
