@@ -1,0 +1,16 @@
+{
+  "name": "길치지도",
+  "short_name": "길치지도",
+  "description": "길 몰라도 괜찮아, 3D로 같이 걸어요! 3D 걷기 길안내 · 대중교통 · 친구 위치",
+  "start_url": "./clean3d",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#5b3df5",
+  "theme_color": "#5b3df5",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -3,7 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>길치 3D 길안내 (선명판 + 로드뷰)</title>
+<title>길치지도 — 3D로 같이 걷는 길안내</title>
+<meta name="theme-color" content="#5b3df5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="길치지도">
+<link rel="manifest" href="manifest-c3d.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<!-- 카카오톡·문자로 링크를 보냈을 때 보이는 미리보기 -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="길치지도 — 길 몰라도 괜찮아, 3D로 같이 걸어요!">
+<meta property="og:description" content="3D 걷기 길안내, 대중교통, 친구 위치까지. 강아지·바나나·UFO… 27가지 캐릭터와 함께 걸어요">
+<meta property="og:url" content="https://gilchi-map.pages.dev/clean3d">
+<meta property="og:image" content="https://gilchi-map.pages.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="description" content="3D 걷기 길안내, 대중교통, 친구 위치까지. 27가지 캐릭터와 함께 걸어요">
 <script>/* 카카오 키는 https://gilchi-map.pages.dev 에서만 돼요: 파일로 열면 진짜 주소로 옮겨 가요 */
 if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.dev/clean3d' + location.search); document.write('<plaintext style="display:none">'); }</script>
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -146,6 +161,8 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
     font: 700 15px system-ui, 'Malgun Gothic', sans-serif; color: #202124; }
   #ui #menu button:hover { background: #f1f3f4; }
   #ui #menu button svg { width: 22px; height: 22px; color: #7b5bc4; }
+  #mFrOn { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #22b455; color: #fff; font: 800 11px/18px system-ui; font-style: normal; display: none; }
+  #mFrOn.show { display: inline-block; }
   #ui button.wait svg { animation: spin 1.2s linear infinite; }
   #ui button:disabled { opacity: .45; }
   #street { position: absolute; z-index: 3; right: 16px; bottom: calc(20px + var(--sb)); max-width: 55%; text-align: right; color: #fff;
@@ -208,7 +225,9 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <div id="radar"><div id="me"></div><div id="north">N</div></div>
 <div id="ui">
   <button id="bMenu" title="메뉴"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
-  <div id="menu"><button id="mChar"><svg viewBox="0 0 24 24"><path d="M12 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 11c4.4 0 8 2.2 8 5v3H4v-3c0-2.8 3.6-5 8-5z"/></svg>캐릭터</button></div>
+  <div id="menu"><button id="mChar"><svg viewBox="0 0 24 24"><path d="M12 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 11c4.4 0 8 2.2 8 5v3H4v-3c0-2.8 3.6-5 8-5z"/></svg>캐릭터</button>
+    <button id="mFriends"><svg viewBox="0 0 24 24"><path d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 10c4 0 7 2 7 4.5V21H2v-2.5C2 16 5 14 9 14zm7.5-9.5a3.5 3.5 0 0 1 0 7c-.6 0-1.1-.1-1.6-.4a6 6 0 0 0 0-6.2c.5-.3 1-.4 1.6-.4zM18 14.3c2.4.6 4 2.1 4 4.2V21h-4v-2.5c0-1.6-.7-3-2-4.1.7-.1 1.3-.1 2-.1z"/></svg>친구<i id="mFrOn"></i></button>
+    <button id="mSet"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>설정</button></div>
   <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
   <button id="bMini" class="on only3d" title="작은 지도 보이기/숨기기"><svg viewBox="0 0 24 24"><path d="m15 5-6-2-6 2.2v15.3l6-2.2 6 2 6-2.2V2.8L15 5zm-1 13.6-4-1.4V5.4l4 1.4v11.8zM5 6.6l3-1.1v11.8l-3 1.1V6.6zm14 10.8-3 1.1V6.7l3-1.1v11.8z"/></svg></button>
   <button id="bLines" class="lab only2d" title="지하철 노선도">노선<br>도</button>
@@ -716,6 +735,8 @@ async function pickOnMap({ lng, lat }) {   // 2D 지도에서 누른 곳 = 도�
    내 위치: 흔들리는 GPS 값을 걸러요 (정확도가 나쁜 값 버리기, 작은 흔들림 무시, 길 위로 붙이기)
    ========================================================= */
 let toastT = 0;
+// 설정 (☰ → 설정에서 바꿔요)
+function getSet() { try { return JSON.parse(localStorage.getItem('gilchi.set') || '{}'); } catch { return {}; } }
 function toast(msg, ms = 3000) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
 let locWait = null, saveT = 0, kP = 0;
 function onFix(p) {
@@ -940,8 +961,13 @@ $('bMenu').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('sho
 addEventListener('click', e => { if (!e.target.closest('#menu')) $('menu').classList.remove('show'); });
 $('mChar').onclick = () => {
   $('menu').classList.remove('show');
-  import('./chared.js').then(m => m.openEditor()).catch(err => { console.error(err); toast('캐릭터 화면을 못 열었어요'); });
+  import('./charpick.js').then(m => m.openPicker()).catch(err => { console.error(err); toast('캐릭터 화면을 못 열었어요'); });
 };
+// 친구·설정은 social.js (친구가 있으면 처음부터 불러와 접속 상태·위치를 주고받아요)
+const social = () => import('./social.js');
+$('mFriends').onclick = () => { $('menu').classList.remove('show'); social().then(m => m.openFriends()).catch(err => { console.error(err); toast('친구 화면을 못 열었어요'); }); };
+$('mSet').onclick = () => { $('menu').classList.remove('show'); social().then(m => m.openSettings()).catch(err => { console.error(err); toast('설정 화면을 못 열었어요'); }); };
+try { if (JSON.parse(localStorage.getItem('gilchi.friends') || '[]').length) setTimeout(() => social().then(m => m.start()), 1500); } catch { }
 
 window.__app = { enter3d, enter2d, setDest, setStart, pick, get route() { return route; }, get mode() { return mode; }, big, get map() { return map; } };   // 시험용
 if (at) requestAnimationFrame(enter3d);   // ?at=위도,경도 로 열면 바로 3D
@@ -1279,7 +1305,7 @@ function sizeFx() { fx.cv.width = innerWidth; fx.cv.height = innerHeight; }
 addEventListener('resize', sizeFx); sizeFx();
 function startFx() {
   const k = wx.kind === 'storm' ? 'rain' : wx.kind;
-  const want = k === 'rain' || k === 'snow' ? k : null;
+  const want = (k === 'rain' || k === 'snow') && getSet().fx !== false ? k : null;
   const n = !want ? 0 : Math.round((want === 'rain' ? [0, 110, 220, 360] : [0, 90, 170, 280])[Math.max(1, wx.level)] * (SMALL ? 0.7 : 1));
   if (want !== fx.kind || fx.parts.length !== n) {
     fx.kind = want; fx.parts = [];

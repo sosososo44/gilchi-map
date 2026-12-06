@@ -977,33 +977,56 @@ function buildCity() {
 }
 let cityInfo = null;
 
-/* ---- 나: 꾸밀 수 있는 캐릭터 (avatar.js, ☰ → 캐릭터에서 바꿔요) ---- */
-let me = null, mixer = null, walk = null, idle = null, moving = false, mats = [], meAv = null, meGen = 0;
+/* ---- 나: 고른 캐릭터 (chars.js, ☰ → 캐릭터에서 바꿔요) ---- */
+let me = null, mats = [], meCh = null, meGen = 0;
 async function loadMe() {
   const gen = ++meGen;
   try {
-    const A = await import('./avatar.js');
-    const look = A.getLook(), av = await A.makeAvatar(look);
-    if (gen !== meGen) { av.dispose(); return; }
-    const model = av.root, s = av.scaleFor(look, M.person);
-    model.scale.setScalar(s);
-    const grp = new THREE.Group(); grp.add(model);
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.35, 24), new THREE.MeshBasicMaterial({ color: 0x1b1b2f, transparent: true, opacity: 0.28, depthWrite: false }));
+    const C = await import('./chars.js');
+    const ch = await C.makeChar(C.getChar());
+    if (gen !== meGen) { ch.dispose(); return; }
+    const grp = new THREE.Group(); grp.add(ch.root);
+    const r = Math.min(1.1, 0.35 * Math.max(1, ch.def.wide || ch.def.h / 1.6));
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: 0x1b1b2f, transparent: true, opacity: 0.28, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; grp.add(shadow);
-    const mx = new THREE.AnimationMixer(model);
-    const w = mx.clipAction(A.clip(av.clips, 'Walk') || av.clips[0]), id = A.clip(av.clips, 'Idle') ? mx.clipAction(A.clip(av.clips, 'Idle')) : null;
-    (id || w).play();
-    // 발바닥을 땅(0m)에 붙이기: 서 있는 자세에서 몸 아래 끝을 재요
-    mx.update(0); model.updateMatrixWorld(true);
-    const low = new THREE.Box3().setFromObject(av.parts.Body, true).min.y;
-    if (isFinite(low)) model.position.y = -low;
-    if (me) { scene.remove(me); me.traverse(o => { if (o.isMesh && o.geometry.type === 'CircleGeometry') { o.geometry.dispose(); o.material.dispose(); } }); meAv?.dispose(); }
-    me = grp; meAv = av; mixer = mx; walk = w; idle = id; moving = false; mats = av.mats;
+    if (me) { scene.remove(me); me.children[1]?.geometry.dispose(); me.children[1]?.material.dispose(); meCh?.dispose(); }
+    me = grp; meCh = ch; mats = ch.mats;
     scene.add(me);
   } catch (err) { console.error('캐릭터를 못 불러왔어요', err); document.body.classList.remove('model3d'); }
 }
 loadMe();
 addEventListener('charchange', loadMe);
+
+/* ---- 친구: 위치를 보여 주는 친구를 머리 위 이름표로 (social.js가 window.friendsLive를 채워요) ---- */
+const frGrp = new THREE.Group(); let frV = -1;
+function friendTag(f) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 300;
+  const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const draw = img => {
+    g.clearRect(0, 0, 256, 300);
+    g.fillStyle = '#22b455'; g.beginPath(); g.arc(128, 110, 100, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(128, 110, 88, 0, 7); g.fill();
+    if (img) g.drawImage(img, 44, 26, 168, 168);
+    g.font = 'bold 40px system-ui, Malgun Gothic, sans-serif'; g.textAlign = 'center';
+    const w = Math.min(250, g.measureText(f.name).width + 34);
+    g.fillStyle = '#22b455'; g.beginPath(); g.roundRect(128 - w / 2, 222, w, 56, 28); g.fill();
+    g.fillStyle = '#fff'; g.fillText(f.name, 128, 264, 230); tex.needsUpdate = true;
+  };
+  draw(null);
+  const img = new Image(); img.onload = () => draw(img); img.src = `models/chars/${f.ch || 'kKtL4zvS3n'}.webp`;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.scale.set(2.2, 2.6, 1); sp.renderOrder = 50; sp.userData.ll = f.ll;
+  return sp;
+}
+function updFriends3D() {
+  if (window.friendsV === frV) return;
+  frV = window.friendsV;
+  for (const s of frGrp.children) { s.material.map.dispose(); s.material.dispose(); }
+  frGrp.clear();
+  for (const f of window.friendsLive || []) frGrp.add(friendTag(f));
+  if (!frGrp.parent) scene.add(frGrp);
+  window.__fr3d = frGrp.children.length;   // 시험용
+}
 
 /* ---- 날씨·시간 → 해(방향·세기·색), 하늘빛, 안개, 밝기 (페이지의 wx를 읽어요) ---- */
 let wxV = -1;
@@ -1071,15 +1094,17 @@ const layer = {
     camera.updateMatrix(); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(l).multiply(camera.matrixWorld);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    updFriends3D();
+    for (const sp of frGrp.children) {   // 친구 이름표: 멀면 크게, 너무 멀면 숨기기
+      const [fx, fz] = toLocal(sp.userData.ll), d = Math.hypot(fx - camera.position.x, fz - camera.position.z);
+      sp.visible = d < M.radius; const k = Math.max(1, d / 18);
+      sp.position.set(fx, 2.4 + 1.3 * k, fz); sp.scale.set(2.2 * k, 2.6 * k, 1);
+    }
     if (me) {
       const [x, z] = toLocal(hero.pos);
       me.position.set(x, 0, z);
       me.rotation.y = Math.PI - rad(hero.h);   // 모델 앞(+z) → 내가 보는 방향 (북쪽 = -z)
-      const go = hero.spd > 0.2;
-      if (go !== moving && idle) { moving = go; const [a, c] = go ? [idle, walk] : [walk, idle]; c.reset().play(); a.crossFadeTo(c, 0.25, false); }
-      else if (!idle) { walk.paused = !go; if (!go) walk.time = walk.getClip().duration * 0.25; }   // 멈추면 두 발이 모인 자세로
-      walk.timeScale = Math.max(0.7, hero.spd / 1.4);
-      mixer.update(dt);
+      meCh.update(dt, hero.spd);
       const op = cam.dNow < 1.6 ? 0.35 : 1;
       for (const m of mats) { m.transparent = op < 1; m.opacity = op; }
     }
