@@ -20,7 +20,7 @@ export function me() {
   if (!m.iv) { m.iv = rnd(8, ABC); write(LS.me, m); }   // 초대 링크용 값
   return m;
 }
-export const getSet = () => ({ share: true, fx: true, name: '', ...read(LS.set, {}) });
+export const getSet = () => ({ share: false, fx: true, name: '', ...read(LS.set, {}) });   // 위치 공유는 켠 사람만 (처음엔 꺼짐)
 const setSet = (k, v) => { write(LS.set, { ...read(LS.set, {}), [k]: v }); };
 const friends = () => read(LS.fr, []);
 const fmtCode = c => c.slice(0, 4) + '-' + c.slice(4);

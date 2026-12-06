@@ -306,11 +306,26 @@ function zebraAt(arr, c, dx, dz, hw) {
   const seg = [[c[0] - dx * 1.5, c[1] - dz * 1.5], [c[0] + dx * 1.5, c[1] + dz * 1.5]];
   for (let o = -hw + 0.6; o <= hw - 0.4; o += 0.9) ribbon(arr, seg, 0.225, 0, 0, o, false);
 }
+const SEG_CELL = 20, segGrids = new WeakMap();
+function segGrid(lines) {   // 길 조각을 20m 칸마다 모아 둬요 (가까운 길 찾기를 전부 훑지 않고 근처 칸만 보게)
+  let G = segGrids.get(lines); if (G) return G;
+  G = new Map(); segGrids.set(lines, G);
+  for (const L of lines) for (let i = 0; i < L.pts.length - 1; i++) {
+    const a = L.pts[i], b = L.pts[i + 1];
+    for (let x = Math.floor(Math.min(a[0], b[0]) / SEG_CELL); x <= Math.floor(Math.max(a[0], b[0]) / SEG_CELL); x++)
+      for (let z = Math.floor(Math.min(a[1], b[1]) / SEG_CELL); z <= Math.floor(Math.max(a[1], b[1]) / SEG_CELL); z++) {
+        const k = x * 100003 + z; let c = G.get(k); if (!c) G.set(k, c = []); c.push(L, i);
+      }
+  }
+  return G;
+}
 function nearestSeg(lines, p, maxD, carOnly = true) {   // p에서 가장 가까운 길 조각 {L, a, b, t, d, side}
+  const G = segGrid(lines), n = Math.ceil(maxD / SEG_CELL), cx = Math.floor(p[0] / SEG_CELL), cz = Math.floor(p[1] / SEG_CELL);
   let best = null;
-  for (const L of lines) {
-    if (carOnly && !L.car) continue;
-    for (let i = 0; i < L.pts.length - 1; i++) {
+  for (let x = cx - n; x <= cx + n; x++) for (let z = cz - n; z <= cz + n; z++) {
+    const c = G.get(x * 100003 + z); if (!c) continue;
+    for (let j = 0; j < c.length; j += 2) {
+      const L = c[j], i = c[j + 1]; if (carOnly && !L.car) continue;
       const a = L.pts[i], b = L.pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (l2 < 1e-4) continue;
       const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
       const d = Math.hypot(a[0] + dx * t - p[0], a[1] + dz * t - p[1]);
@@ -381,7 +396,8 @@ function buildRoute() {   // 내 길: 바닥에 깔린 분홍 띠 (폭 1.2m)
   if (routeMesh) { scene.remove(routeMesh); routeMesh.traverse(o => o.geometry?.dispose()); routeMesh = null; }
   routeFor = route; routeOrigin = origin;
   if (!route || !MAT) return;
-  const pts = route.coords.map(toLocal), arr = []; ribbon(arr, pts, 0.6, 0.02);
+  MAT.route.m.color.set(route.color || 0xe8467c);   // 버스·지하철 구간은 그 노선 색 (걷는 길은 분홍)
+  const pts = route.coords.map(toLocal), arr = []; ribbon(arr, pts, route.color ? 0.9 : 0.6, 0.02);
   routeMesh = meshOf(arr, MAT.route);
   // 가는 방향 흰 화살표(꺾쇠)를 5m마다 분홍 띠 위에 그려요
   const ar = [], STEP = 5, w = 0.17;
@@ -856,7 +872,9 @@ function buildLand(D, recs, center) {
 const CBB_FILES = { lamp: 'streetlight', signal: 'trafficlight', hydrant: 'hydrant', bench: 'bench', bush: 'bush', car1: 'car_hatchback', car2: 'stationwagon', taxi: 'taxi', police: 'police_car', tower: 'watertower', dumpster: 'dumpster' };
 const CBB_SIZE = { lamp: ['y', 7.4], signal: ['y', 5.8], hydrant: ['y', 0.85], bench: ['x', 1.8], bush: ['y', 1.25], car1: ['z', 4.1], car2: ['z', 4.6], taxi: ['z', 4.6], police: ['z', 4.8], tower: ['y', 4.4], dumpster: ['x', 1.9] };
 const CBB = {};
-const cbbReady = (async () => {
+let cbbStarted = false;
+const loadCBB = async () => {   // 도시가 처음 보인 뒤에 불러와요 (처음 3D를 여는 데 방해되지 않게)
+  if (cbbStarted) return; cbbStarted = true;
   const L = new GLTFLoader();
   await Promise.all(Object.entries(CBB_FILES).map(async ([k, f]) => {
     try {
@@ -876,8 +894,8 @@ const cbbReady = (async () => {
       CBB[k] = { geo, mat };
     } catch (e) { console.warn('소품을 못 불러왔어요', f, e); }
   }));
-  if (city) { dirty = true; builtT = 0; }   // 3D가 먼저 만들어졌으면 소품을 넣어 다시
-})();
+  if (city) { dirty = true; builtT = performance.now() - 3000; }   // 소품을 넣어 다시 만들어요 (2초 뒤쯤)
+};
 function cbbMesh(k, list, castShadow = true) {   // list: [x, y, z, 각도, 크기]
   if (!CBB[k] || !list.length) return null;
   const m = new THREE.InstancedMesh(CBB[k].geo, CBB[k].mat, list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
@@ -927,7 +945,7 @@ function buildProps(acc, D, lines, inBld, center, recs = []) {
   // 넓은 차도: 양쪽 인도에 가로수 9m 간격, 한쪽씩 번갈아 가로등 30m 간격 (한국 큰길 모습)
   for (const L of lines) if (L.car && L.w >= 11) {
     const off = L.w / 2 + M.walkW - 0.8;
-    along(L.pts, 9, 4.5, (p, dx, dz) => { for (const sd of [-1, 1]) { const q = [p[0] - dz * off * sd, p[1] + dx * off * sd]; if (!nearJunc(q) && !inBld(q) && !onRoad(q)) addTree(q, 0.8 + R() * 0.25); } });
+    along(L.pts, 9, 4.5, (p, dx, dz) => { for (const sd of [-1, 1]) { const q = [p[0] - dz * off * sd, p[1] + dx * off * sd]; if (!far(q) && !nearJunc(q) && !inBld(q) && !onRoad(q)) addTree(q, 0.8 + R() * 0.25); } });
   }
   for (const L of lines) if (L.car && L.w >= 7) {
     const off = L.w / 2 + 0.5; let k = 0;
@@ -945,7 +963,7 @@ function buildProps(acc, D, lines, inBld, center, recs = []) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const q of rings[0]) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
     for (let n = 0, got = 0; n < want * 3 && got < want; n++) {
       const p = [x0 + R() * (x1 - x0), z0 + R() * (z1 - z0)];
-      if (pipLL(p, rings[0]) && !rings.slice(1).some(h => pipLL(p, h)) && !inBld(p) && !onRoad(p)) { addTree(p, 0.9 + R() * 0.5); got++; }
+      if (!far(p) && pipLL(p, rings[0]) && !rings.slice(1).some(h => pipLL(p, h)) && !inBld(p) && !onRoad(p)) { addTree(p, 0.9 + R() * 0.5); got++; }
     }
   }
   // 버스 정류장·의자·가로등 (지도에 찍힌 자리)
@@ -1118,6 +1136,7 @@ function buildCity() {
   cityInfo = { osm: !!D, buildings: recs.length, near: D ? recs.filter(b => b.near).length : 0, lines: lines.length };
   if (routeOrigin !== origin) buildRoute();
   builtAt = focus().slice(); builtT = performance.now(); dirty = false;
+  if (!cbbStarted) setTimeout(loadCBB, 1500);   // 소품 모델은 도시가 처음 보인 뒤에 받아요
   return true;
 }
 let cityInfo = null;
@@ -1209,7 +1228,7 @@ let lastT = performance.now();
 const layer = {
   id: 'city3d', type: 'custom', renderingMode: '3d',
   onAdd(m, gl) {
-    renderer.r = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+    renderer.r = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true }); renderer.r.debug.checkShaderErrors = false;   // 셰이더 검사(멈추고 기다림)를 끄면 처음 그릴 때 덜 멈춰요
     renderer.r.autoClear = false;
     renderer.r.shadowMap.enabled = true; renderer.r.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.r.toneMapping = THREE.ACESFilmicToneMapping; renderer.r.toneMappingExposure = 1.05;
@@ -1278,10 +1297,10 @@ setInterval(() => {
       for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none');
       // 길·안내선도 미터로 다시 그렸으니 지도 프로그램의 것(픽셀 무늬라 확대하면 크기가 변함)은 숨겨요
       for (const id of ['st-walk', 'st-curb', 'st-road', 'st-lane', 'st-dash', 'route-line']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
-      if (me) document.body.classList.add('model3d');
+      document.body.classList.add('model3d');
     }
   }
-  if (me && city && builtAt && dist(builtAt, focus()) < 300) document.body.classList.add('model3d');   // 덮개 걷기: 내 주변이 다 만들어졌을 때
+  if (city && builtAt && dist(builtAt, focus()) < 300) document.body.classList.add('model3d');   // 덮개 걷기: 내 주변이 다 만들어졌을 때
 }, 500);
 map.on('sourcedata', e => { if (e.sourceId === 'openmaptiles' && e.tile) dirty = true; });
 window.__city3d = { scene, camera, get me() { return me; }, THREE, OSM, get info() { return cityInfo; } };   // 시험용
