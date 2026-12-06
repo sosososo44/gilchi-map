@@ -30,7 +30,7 @@ const renderer = { r: null };
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdfe6ee, 350, M.radius);
 /* 빛: 하늘빛 + 해. 해는 진짜 그림자를 드리워요 (SMASH 게임처럼). 그림자 범위는 나를 따라다녀요 */
-scene.add(new THREE.HemisphereLight(0xe2ecff, 0x857b6c, 1.1));
+const hemi = new THREE.HemisphereLight(0xe2ecff, 0x857b6c, 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.9);
 const SUN_DIR = (() => { const b = rad(210), e = rad(46); return new THREE.Vector3(Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e)); })();
 const SB = PHONE ? 90 : 140;   // 그림자를 그리는 범위: 내 주변 ±m
@@ -978,6 +978,32 @@ new GLTFLoader().load('models/person_real.glb', g => {
     walk.time = walk.getClip().duration * 0.25; mixer.update(0);
 }, undefined, err => { console.error('사람 모델을 못 불러왔어요', err); document.body.classList.remove('model3d'); });
 
+/* ---- 날씨·시간 → 해(방향·세기·색), 하늘빛, 안개, 밝기 (페이지의 wx를 읽어요) ---- */
+let wxV = -1;
+function applyWx3D() {
+  if (typeof wx === 'undefined' || wx.v === wxV || !renderer.r) return;
+  wxV = wx.v;
+  const W = { clear: [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1], partly: [2.3, 1.2, 1.05, 0xdfe6ee, 350, 1], cloudy: [0.7, 1.6, 1.0, 0xc5cbd2, 250, 1],
+    fog: [0.45, 1.5, 1.0, 0xc8ccd0, 40, 0.2], rain: [0.35, 1.25, 0.9, 0x8f99a5, 120, 0.55], storm: [0.2, 0.95, 0.8, 0x6d7480, 100, 0.45],
+    snow: [0.6, 1.7, 1.0, 0xdfe4ea, 80, 0.4] }[wx.kind] || [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1];
+  let [sunI, hemiI, expo, fogC, fogN, fogF] = W;
+  let az = wx.sunAz, el = Math.max(8, wx.sunEl);
+  const sunC = new THREE.Color(0xfff0dc), hemiC = new THREE.Color(wx.kind === 'clear' || wx.kind === 'partly' ? 0xe2ecff : 0xd8dde3), groundC = new THREE.Color(0x857b6c);
+  if (wx.night) {   // 밤: 달빛(해 반대쪽), 푸른 어둠
+    az = (wx.sunAz + 180) % 360; el = 35; sunI = 0.35; hemiI = 0.55; expo = 0.95; fogC = 0x1b2235; fogN = 150;
+    sunC.set(0x9fb4ff); hemiC.set(0x6a7aa8); groundC.set(0x2a2a33);
+  } else if (wx.dusk > 0) {   // 노을: 낮은 해, 주황빛
+    sunC.lerp(new THREE.Color(0xffa060), wx.dusk * 0.8); sunI *= 1 - 0.35 * wx.dusk; hemiI *= 1 - 0.3 * wx.dusk;
+  }
+  const b = rad(az), e = rad(el);
+  SUN_DIR.set(Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e));
+  sun.color.copy(sunC); sun.intensity = sunI;
+  hemi.color.copy(hemiC); hemi.groundColor.copy(groundC); hemi.intensity = hemiI;
+  renderer.r.toneMappingExposure = expo;
+  scene.fog.color.set(fogC); scene.fog.near = fogN; scene.fog.far = M.radius * fogF;
+  scene.environmentIntensity = wx.night ? 0.12 : wx.kind === 'clear' || wx.kind === 'partly' ? 0.5 : 0.35;
+}
+
 /* ---- 지도 안에 끼워 넣는 3D 층 ---- */
 let lastT = performance.now();
 const layer = {
@@ -995,9 +1021,10 @@ const layer = {
     if (!envDone && envSrc) {   // 하늘 사진으로 주변광·유리 반사 만들기 (그리는 중에 한 번)
       envDone = true;
       const pm = new THREE.PMREMGenerator(renderer.r);
-      scene.environment = pm.fromEquirectangular(envSrc).texture; scene.environmentIntensity = 0.5; pm.dispose();
+      scene.environment = pm.fromEquirectangular(envSrc).texture; scene.environmentIntensity = 0.5; pm.dispose(); wxV = -1;
     }
     if (route !== routeFor) buildRoute();
+    applyWx3D();
     const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
     // 3D 세상(미터) → 지도 화면: 지도가 준 행렬 × (기준점 이동, 미터→메르카토르, y위·z남 → 지도 축)
     const l = new THREE.Matrix4().makeTranslation(oMerc.x, oMerc.y, 0)
