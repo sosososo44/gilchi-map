@@ -105,8 +105,7 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   body.m3d #wx { top: calc(12px + var(--st)); }
   /* 비·눈 그림, 밤·흐림 어둡게 */
   #fx { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: none; }
-  #tint { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: none; }
-  body.m3d #tint { display: none !important; }
+  body:not(.m3d) #fx, body:not(.m3d) #flash { display: none !important; }
   #flash { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: #fff; opacity: 0; transition: opacity .12s; }
   /* 교통 상황(카카오 지도) */
   #kmap { position: absolute; inset: 0; display: none; z-index: 1; }
@@ -197,7 +196,7 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   <div id="cRow"><div id="cInfo"><div id="cTime">어디로 갈까요?</div><div id="cSub">도착지를 검색하거나 지도를 눌러 고르세요</div></div>
   <button id="b3d" class="soft">3D로 보기</button></div><ul id="tList"></ul></div>
 <div id="wx"></div><div id="kLegend">교통<i style="background:#3cb44b"></i>원활<i style="background:#f5a623"></i>서행<i style="background:#e02020"></i>정체</div>
-<canvas id="fx"></canvas><div id="tint"></div><div id="flash"></div>
+<canvas id="fx"></canvas><div id="flash"></div>
 <button id="b2d">← 지도</button>
 <div id="eta"></div>
 <div id="radar"><div id="me"></div><div id="north">N</div></div>
@@ -1211,11 +1210,7 @@ function applyWx() {
   const ic = wx.kind === 'clear' ? (wx.night ? 'moon' : 'sun') : wx.kind === 'partly' ? (wx.night ? 'cloud' : 'partly') : { cloudy: 'cloud', rain: 'rain', snow: 'snow', fog: 'fog', storm: 'storm' }[wx.kind];
   $('wx').innerHTML = `${ICON[ic]}${Math.round(wx.temp)}°<small>${WX_NAME[wx.code] || ''}</small>`;
   $('wx').classList.add('show');
-  // 밤·흐림·비는 화면을 살짝 어둡게 (2D 지도엔 색 덧칠, 3D는 모듈이 조명으로)
-  const t = $('tint'), dark = wx.night ? 'rgba(10,20,55,.28)' : wx.kind === 'storm' ? 'rgba(40,45,60,.25)' : wx.kind === 'rain' ? 'rgba(50,60,75,.16)'
-    : wx.kind === 'cloudy' || wx.kind === 'fog' ? 'rgba(90,95,105,.10)' : wx.dusk > 0.3 ? `rgba(255,120,40,${0.12 * wx.dusk})` : '';
-  t.style.background = dark; t.style.display = dark ? 'block' : 'none';
-  t.style.mixBlendMode = wx.night ? 'multiply' : 'normal';
+  // 날씨·밤낮은 3D 화면에만 그려요 (2D 지도는 길 보기용이라 그대로 밝게, 오른쪽 위 표시만)
   applySky3D(); startFx();
 }
 $('wx').onclick = () => {
@@ -1233,19 +1228,19 @@ setTimeout(() => loadWx(true), 1200);
 /* 3D 하늘(사진 #sky)·지도 안개를 날씨에 맞춰요. 건물 빛은 city3d.js가 wx를 읽어 맞춰요 */
 function applySky3D() {
   const sk = $('sky').style;
-  if (wx.night) { sk.backgroundImage = 'linear-gradient(#060b1d, #1a2747 55%, #3b4563)'; sk.filter = ''; }
+  if (wx.night) { sk.backgroundImage = 'linear-gradient(#1f3566, #3d5688 55%, #8193b8)'; sk.filter = ''; }
   else {
     if (TEX?.sky) sk.backgroundImage = `url(${TEX.sky})`;
-    const g = { cloudy: 'grayscale(.75) brightness(.92)', fog: 'grayscale(.85) brightness(1.05) contrast(.6)', rain: 'grayscale(.85) brightness(.72)',
-      storm: 'grayscale(.9) brightness(.5)', snow: 'grayscale(.8) brightness(.95)', partly: 'saturate(.9)' }[wx.kind] || '';
+    const g = { cloudy: 'grayscale(.8) contrast(.85) brightness(.97)', fog: 'grayscale(.7) contrast(.75) brightness(1.05)', rain: 'grayscale(.65) brightness(.92)',
+      storm: 'grayscale(.7) brightness(.82)', snow: 'grayscale(.6)', partly: 'saturate(.9)' }[wx.kind] || '';   // 흐린 느낌만, 어둡게는 조금만
     sk.filter = g + (wx.dusk > 0.2 ? ` sepia(${(0.5 * wx.dusk).toFixed(2)}) saturate(${(1 + wx.dusk).toFixed(2)})` : '');
   }
   if (!map || !map.isStyleLoaded()) return;
-  const fogC = wx.night ? '#1b2235' : { rain: '#8f99a5', storm: '#6d7480', fog: '#c8ccd0', snow: '#dfe4ea', cloudy: '#c5cbd2' }[wx.kind] || '#dfe6ee';
+  const fogC = wx.night ? '#5a6a90' : { rain: '#b4bcc6', storm: '#a3abb6', fog: '#d5d9dd', snow: '#e6eaef', cloudy: '#d3d8de' }[wx.kind] || '#dfe6ee';
   try {
     map.setSky({ 'sky-color': 'rgba(0,0,0,0)', 'horizon-color': 'rgba(0,0,0,0)', 'fog-color': fogC, 'sky-horizon-blend': 0, 'horizon-fog-blend': 0.5,
       'fog-ground-blend': wx.kind === 'fog' ? 0.4 : 0.85, 'atmosphere-blend': 0 });
-    map.setPaintProperty('background', 'background-color', wx.night ? '#2a2f3a' : '#bdb9b1');
+    map.setPaintProperty('background', 'background-color', wx.night ? '#9a9ca6' : '#bdb9b1');
   } catch { }
 }
 // 3D 지도가 처음 생기면 한 번 맞춰요
@@ -1288,7 +1283,8 @@ function fxLoop(now) {
   requestAnimationFrame(fxLoop);
   if (document.hidden || now - fx.last < 33) return;   // 초당 30번이면 충분 (배터리)
   const dt = Math.min(0.1, (now - fx.last) / 1000); fx.last = now;
-  const g = fx.g, W = fx.cv.width, H2 = fx.cv.height, dim = mode === '2d' ? 0.6 : 1;   // 2D 지도에선 옅게
+  const g = fx.g, W = fx.cv.width, H2 = fx.cv.height, dim = 1;
+  if (mode !== '3d') { g.clearRect(0, 0, W, H2); return; }   // 비·눈은 3D에서만
   g.clearRect(0, 0, W, H2);
   if (fx.kind === 'rain') {
     const slant = 0.18; g.lineWidth = 1.2; g.lineCap = 'round';

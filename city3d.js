@@ -983,15 +983,17 @@ let wxV = -1;
 function applyWx3D() {
   if (typeof wx === 'undefined' || wx.v === wxV || !renderer.r) return;
   wxV = wx.v;
-  const W = { clear: [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1], partly: [2.3, 1.2, 1.05, 0xdfe6ee, 350, 1], cloudy: [0.7, 1.6, 1.0, 0xc5cbd2, 250, 1],
-    fog: [0.45, 1.5, 1.0, 0xc8ccd0, 40, 0.2], rain: [0.35, 1.25, 0.9, 0x8f99a5, 120, 0.55], storm: [0.2, 0.95, 0.8, 0x6d7480, 100, 0.45],
-    snow: [0.6, 1.7, 1.0, 0xdfe4ea, 80, 0.4] }[wx.kind] || [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1];
+  // [햇빛, 하늘빛, 밝기, 안개색, 안개 시작(m), 안개 끝(반경 비율)] — 날씨 느낌만 내고 길·건물은 잘 보이게 밝게 유지해요
+  const W = { clear: [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1], partly: [2.5, 1.2, 1.05, 0xdfe6ee, 350, 1], cloudy: [1.3, 1.6, 1.05, 0xd3d8de, 300, 1],
+    fog: [1.0, 1.6, 1.05, 0xd5d9dd, 120, 0.6], rain: [1.0, 1.5, 1.0, 0xb4bcc6, 200, 0.8], storm: [0.8, 1.45, 1.0, 0xa3abb6, 180, 0.75],
+    snow: [1.2, 1.7, 1.05, 0xe6eaef, 150, 0.7] }[wx.kind] || [2.9, 1.1, 1.05, 0xdfe6ee, 350, 1];
   let [sunI, hemiI, expo, fogC, fogN, fogF] = W;
   let az = wx.sunAz, el = Math.max(8, wx.sunEl);
   const sunC = new THREE.Color(0xfff0dc), hemiC = new THREE.Color(wx.kind === 'clear' || wx.kind === 'partly' ? 0xe2ecff : 0xd8dde3), groundC = new THREE.Color(0x857b6c);
   if (wx.night) {   // 밤: 달빛(해 반대쪽), 푸른 어둠
-    az = (wx.sunAz + 180) % 360; el = 35; sunI = 0.35; hemiI = 0.55; expo = 0.95; fogC = 0x1b2235; fogN = 150;
-    sunC.set(0x9fb4ff); hemiC.set(0x6a7aa8); groundC.set(0x2a2a33);
+    // 밤 느낌(푸른 달빛·짙은 하늘)만 내고, 밝기는 낮과 비슷하게 둬요
+    az = (wx.sunAz + 180) % 360; el = 40; sunI = Math.min(sunI, 1.1); hemiI = Math.max(hemiI, 1.2); expo = 1.0; fogC = 0x5a6a90; fogN = 250;
+    sunC.set(0xc4d0ff); hemiC.set(0xa8b8e6); groundC.set(0x6a6a76);
   } else if (wx.dusk > 0) {   // 노을: 낮은 해, 주황빛
     sunC.lerp(new THREE.Color(0xffa060), wx.dusk * 0.8); sunI *= 1 - 0.35 * wx.dusk; hemiI *= 1 - 0.3 * wx.dusk;
   }
@@ -1001,7 +1003,7 @@ function applyWx3D() {
   hemi.color.copy(hemiC); hemi.groundColor.copy(groundC); hemi.intensity = hemiI;
   renderer.r.toneMappingExposure = expo;
   scene.fog.color.set(fogC); scene.fog.near = fogN; scene.fog.far = M.radius * fogF;
-  scene.environmentIntensity = wx.night ? 0.12 : wx.kind === 'clear' || wx.kind === 'partly' ? 0.5 : 0.35;
+  scene.environmentIntensity = wx.night ? 0.3 : wx.kind === 'clear' || wx.kind === 'partly' ? 0.5 : 0.35;
 }
 
 /* ---- 지도 안에 끼워 넣는 3D 층 ---- */
