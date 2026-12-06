@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>길치 3D 길안내 (선명판 + 로드뷰)</title>
+<script>/* 카카오 키는 https://gilchi-map.pages.dev 에서만 돼요: 파일로 열면 진짜 주소로 옮겨 가요 */
+if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.dev/clean3d' + location.search); document.write('<plaintext style="display:none">'); }</script>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet"
+  integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"
+  integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous"></script>
+<style>
+  * { box-sizing: border-box; }
+  :root { --ink: #1b1b2f; --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #a9d3f2; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: var(--ink); }
+  #sky { position: absolute; inset: 0; background: #b9b6ae repeat-x; }   /* 사진 아래(땅)는 회색 */
+  #map { position: absolute; inset: 0; }
+  #pad { position: absolute; inset: 0; z-index: 2; }
+  body.model3d #hero { display: none; }
+
+  /* ---------- 나 (CSS 3D 사람) ---------- */
+  #hero { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; pointer-events: none; transform-style: preserve-3d; }
+  #rig, .part, .sw { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
+  .face { position: absolute; left: 0; top: 0; outline: 1px solid rgba(0,0,0,.2); }
+  .face.l, .face.r { background-image: linear-gradient(rgba(0,0,0,.16), rgba(0,0,0,.16)); }
+  .face.b { background-image: linear-gradient(rgba(0,0,0,.3), rgba(0,0,0,.3)); }
+  .face.t { background-image: linear-gradient(rgba(255,255,255,.18), rgba(255,255,255,.18)); }
+  .head .face.l, .head .face.r { background-image: linear-gradient(#3b2a1e 0 35%, rgba(0,0,0,.12) 35%); }
+  .eyes { position: absolute; top: 44%; left: 18%; right: 18%; height: 16%; display: flex; justify-content: space-between; }
+  .eyes i { width: 26%; background: var(--ink); }
+  .shadow { position: absolute; left: -32px; top: -22px; width: 64px; height: 44px; border-radius: 50%;
+    background: radial-gradient(rgba(0,0,0,.35), rgba(0,0,0,0) 70%); transform: rotateX(90deg); }
+  #rig.walk .leg.l .sw, #rig.walk .arm.r .sw { animation: swA .36s ease-in-out infinite alternate; }
+  #rig.walk .leg.r .sw, #rig.walk .arm.l .sw { animation: swB .36s ease-in-out infinite alternate; }
+  @keyframes swA { from { transform: rotateX(30deg); } to { transform: rotateX(-30deg); } }
+  @keyframes swB { from { transform: rotateX(-30deg); } to { transform: rotateX(30deg); } }
+
+  /* ---------- 검색·안내: 실제 지도 앱처럼 (흰 카드, 둥근 모서리, 옅은 그림자) ---------- */
+  #top { position: absolute; z-index: 4; left: 12px; right: 12px; top: calc(12px + var(--st)); max-width: 520px; }
+  #sbox { display: flex; align-items: center; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+  #q { flex: 1; min-width: 0; border: 0; padding: 13px 16px; font: 500 16px system-ui, 'Malgun Gothic', sans-serif; outline: none; background: none; color: #202124; }
+  #sbox button { border: 0; background: none; color: #1a73e8; font: 700 15px system-ui, 'Malgun Gothic', sans-serif; padding: 0 16px; height: 46px; cursor: pointer; }
+  #results { list-style: none; margin: 6px 0 0; padding: 4px 0; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); max-height: 240px; overflow: auto; }
+  #results:empty { display: none; }
+  #results li { padding: 10px 16px; font-size: 14px; color: #202124; cursor: pointer; }
+  #results li + li { border-top: 1px solid #eee; }
+  #results li small { color: #70757a; display: block; font-size: 12px; margin-top: 2px; }
+  #guide { margin-top: 8px; display: none; align-items: center; gap: 14px; background: rgba(32,33,36,.88); color: #fff; border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.25); padding: 12px 16px; backdrop-filter: blur(6px); }
+  #guide.show { display: flex; }
+  #gArrow { font: 700 30px/1 system-ui, sans-serif; width: 36px; text-align: center; }
+  #gMain { font: 700 18px/1.25 system-ui, 'Malgun Gothic', sans-serif; }
+  #gSub { font-size: 13px; color: #c8cbd0; margin-top: 3px; }
+  #gText { flex: 1; min-width: 0; }
+  #bRv { display: none; flex: none; border: 0; border-radius: 10px; background: #fff; color: #1a73e8; padding: 8px 10px;
+    font: 700 13px/1.15 system-ui, 'Malgun Gothic', sans-serif; cursor: pointer; text-align: center; }
+  #bRv.show { display: block; }
+  #bRv svg { width: 20px; height: 20px; fill: currentColor; display: block; margin: 0 auto 2px; }
+
+  /* ---------- 로드뷰: 갈림길의 실제 사진 (카카오) ---------- */
+  #rvBox { position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 58%; background: #000; display: none;
+    border-radius: 16px 16px 0 0; overflow: hidden; box-shadow: 0 -4px 16px rgba(0,0,0,.35); }
+  #rvBox.show { display: block; }
+  #rv { position: absolute; inset: 0; }
+  #rvHead { position: absolute; z-index: 2; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); color: #fff; pointer-events: none; }
+  #rvArrow { font: 700 26px/1 system-ui, sans-serif; width: 32px; text-align: center; }
+  #rvTitle { flex: 1; font: 700 16px/1.3 system-ui, 'Malgun Gothic', sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  #rvTitle small { display: block; font-size: 12px; font-weight: 500; opacity: .85; }
+  #rvClose { pointer-events: auto; width: 38px; height: 38px; border: 0; border-radius: 50%; background: rgba(255,255,255,.95); color: #202124;
+    font: 700 20px/1 system-ui; cursor: pointer; }
+  #rvMsg { position: absolute; inset: 0; display: grid; place-items: center; color: #ddd; font-size: 14px; text-align: center; padding: 20px; }
+
+  /* ---------- 작은 지도: 왼쪽 아래 둥근 네모 ---------- */
+  #radar { position: absolute; z-index: 3; left: 14px; bottom: calc(16px + var(--sb)); width: 168px; height: 112px; border-radius: 10px;
+    overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #e8e4dc; pointer-events: none; opacity: .93; }
+  #mini { position: absolute; inset: -60px; }
+  #me { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; border-left: 6px solid transparent; border-right: 6px solid transparent;
+    border-bottom: 14px solid #fff; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); transform-origin: 50% 66%; margin: -9px 0 0 -6px; }
+  #north { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; z-index: 2;
+    background: rgba(32,33,36,.85); color: #fff; font: 700 9px/14px system-ui; text-align: center; border-radius: 50%; }
+
+  #ui { position: absolute; z-index: 3; right: 14px; bottom: calc(70px + var(--sb)); display: flex; flex-direction: column; gap: 10px; }
+  #ui button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    color: #3c4043; padding: 0; cursor: pointer; display: grid; place-items: center; }
+  #ui button svg { width: 24px; height: 24px; fill: currentColor; }
+  #ui button.on { color: #1a73e8; }
+  #ui button:disabled { opacity: .45; }
+  #street { position: absolute; z-index: 3; right: 16px; bottom: calc(20px + var(--sb)); max-width: 55%; text-align: right; color: #fff;
+    font: 600 16px/1.2 system-ui, 'Malgun Gothic', sans-serif; text-shadow: 0 1px 4px rgba(0,0,0,.7); pointer-events: none; }
+  #street small { display: block; font-size: 12px; font-weight: 500; opacity: .9; }  .pin { width: 34px; height: 46px; }
+  .maplibregl-ctrl-bottom-right { bottom: 0; }
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<div id="map"></div>
+<div id="hero"><div id="rig"></div></div>
+<div id="pad"></div>
+<div id="top">
+  <form id="sbox"><input id="q" placeholder="어디로 가요?" autocomplete="off" enterkeyhint="search"><button>찾기</button></form>
+  <ul id="results"></ul>
+  <div id="guide"><div id="gArrow">↑</div><div id="gText"><div id="gMain"></div><div id="gSub"></div></div>
+    <button id="bRv" title="갈림길 실제 사진"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>실제 사진</button></div>
+</div>
+<div id="radar"><div id="mini"></div><div id="me"></div><div id="north">N</div></div>
+<div id="ui">
+  <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
+  <button id="bSim" disabled title="미리 걷기"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+</div>
+<div id="street"></div>
+<div id="rvBox"><div id="rv"></div><div id="rvMsg">로드뷰 불러오는 중…</div>
+  <div id="rvHead"><div id="rvArrow"></div><div id="rvTitle"></div><button id="rvClose" title="닫기">×</button></div></div>
+<script src="textures/real.js"></script>
+<script>
+'use strict';
+/* =========================================================
+   3인칭 길안내 시험판
+   - 카메라는 내 뒤 약 4m, 높이 약 2.5m → 거리뷰처럼 사람 눈높이에서 길과 건물 벽이 보여요.
+   - 도로·인도는 실제 폭(미터)으로, 건물은 창문 무늬로 그려요. 지하 노선(지하철·지하상가)은 숨겨요.
+   - 길찾기: OpenStreetMap 검색(Nominatim) + 걷기 경로(OSRM)
+   ========================================================= */
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const angDiff = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+const angleLerp = (a, b, t) => a + angDiff(a, b) * t;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function offsetLL(p, b, m) { return [p[0] + m * Math.sin(rad(b)) / (111320 * Math.cos(rad(p[1]))), p[1] + m * Math.cos(rad(b)) / 111320]; }
+function dist(a, b) { return Math.hypot((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1]) * 111320; }
+function bearing(a, b) { return (deg(Math.atan2((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1])) + 360) % 360; }
+
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const TH = 2.3, D_MIN = 2.2,   // TH: 카메라가 도는 중심 높이(m). 머리(1.7m)보다 위라서 내가 화면 아래쪽에 보여요 (GTA 시점)
+      D_MAX = 12, P_MIN = 66, P_MAX = 100;
+const WALK = 1.4, SIM = 4;   // 걷기 속도, 미리 걷기 속도(m/s)
+
+const at = new URLSearchParams(location.search).get('at');
+const hero = { pos: at ? at.split(',').map(Number).reverse() : [126.97790, 37.56570], h: 0, spd: 0 };
+const cam = { yaw: 0, p: 84, d: 4.6, dNow: 4.6 };   // 거의 수평(84°)으로, 내 뒤 4.6m
+const keys = {};
+let follow = false, gps = null, watchId = null, lastOrbit = -1e9, fov = 60;
+let route = null, sim = false, along = 0, dest = null, destMarker = null;
+
+/* ---------------- 지도 모양: 거리뷰처럼 ---------------- */
+// 미터 → 화면 픽셀(줌마다 2배): 도로를 실제 폭으로 그리기 위해 (위도 37.5° 기준)
+const MPP24 = 40075016.7 * Math.cos(rad(37.5)) / (512 * 2 ** 24);
+const meters = m => ['interpolate', ['exponential', 2], ['zoom'], 12, ['/', m, MPP24 * 4096], 24, ['/', m, MPP24]];
+const ROADS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track', 'path', 'pedestrian'];
+const roadW = ['match', ['get', 'class'], ['motorway', 'trunk', 'primary'], 20, 'secondary', 15, 'tertiary', 11, 'minor', 7, 'service', 4.5, 'track', 3.5, 2.6];
+const onGround = ['all', ['!=', ['get', 'brunnel'], 'tunnel'], ['match', ['get', 'class'], ROADS, true, false]];
+const isCar = ['match', ['get', 'class'], ['path', 'pedestrian', 'track'], false, true];
+const routeW = meters(1.2);   // 바닥 안내선 폭 1.2m
+
+/* 실사 재질: Poly Haven(CC0) 사진 — textures/real.js (없으면 예전 단색으로 그려요) */
+const TEX = window.REAL_TEX || null, texImg = {};
+const texReady = !TEX ? Promise.resolve() : Promise.all(Object.keys(TEX).filter(k => typeof TEX[k] === 'string').map(k =>
+  new Promise(ok => { const i = new Image(); i.onload = () => { texImg[k] = i; ok(); }; i.onerror = ok; i.src = TEX[k]; })));
+function stackTex(img, n) {   // 길 무늬: 선 폭 = 그림 높이라서, 같은 사진을 세로로 n장 쌓아 실제 크기에 가깝게
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height * n; const g = c.getContext('2d');
+  for (let i = 0; i < n; i++) g.drawImage(img, 0, i * img.height);
+  return g.getImageData(0, 0, c.width, c.height);
+}
+function facade(base, win, frame, cols, rows, glass, S = 64, tile = 0) {   // 건물 벽 무늬(창문). base가 사진이면 tile px 크기로 깔아요
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  if (typeof base === 'string') { g.fillStyle = base; g.fillRect(0, 0, S, S); }
+  else for (let x = 0; x < S; x += tile) for (let y = 0; y < S; y += tile) g.drawImage(base, x, y, tile, tile);
+  const cw = S / cols, rh = S / rows;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const x = i * cw + cw * (glass ? 0.06 : 0.22), y = j * rh + rh * (glass ? 0.08 : 0.25), w = cw * (glass ? 0.88 : 0.56), h = rh * (glass ? 0.84 : 0.5);
+    g.fillStyle = frame; g.fillRect(x - 1, y - 1, w + 2, h + 2);
+    const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, win); gr.addColorStop(1, '#2f4257');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+  }
+  return g.getImageData(0, 0, S, S);
+}
+/* 길 무늬를 실제 미터로: 선 폭(m) 안에 사진이 실제 크기로 몇 장 들어가는지 계산해서 세로로 쌓아요 */
+const PHOTO_M = { asphalt: 3, pavers: 1.2, alley: 1.5 };   // 사진 한 장이 실제로 덮는 크기(m). 보도블록 사진 = 30cm 블록 4×4
+const CLASS_W = { motorway: 20, trunk: 20, primary: 20, secondary: 15, tertiary: 11, minor: 7, service: 4.5, track: 3.5, path: 2.6, pedestrian: 2.6 };
+function texStrip(key, widthM) {
+  const n = Math.max(1, Math.round(widthM / PHOTO_M[key]));
+  const px = Math.max(32, Math.min(256, 2 ** Math.floor(Math.log2(2048 / n))));   // 그림이 너무 커지지 않게
+  const c = document.createElement('canvas'); c.width = px; c.height = px * n; const g = c.getContext('2d');
+  for (let i = 0; i < n; i++) g.drawImage(texImg[key], 0, i * px, px, px);
+  return g.getImageData(0, 0, c.width, c.height);
+}
+const FACADES = {
+  fBrick: () => facade(texImg.brick, '#5d7085', '#e9e1d4', 3, 3, false, 128, 32),     // 빌라: 붉은 벽돌 + 창문
+  fPlaster: () => facade(texImg.plaster, '#62788f', '#d8d6d2', 3, 3, false, 128, 64), // 사무실: 흰 미장벽 + 창문
+  fLow: () => facade('#d9c4a3', '#6d8196', '#efe6d6', 2, 2, false),     // 상가·주택: 베이지 벽
+  fMid: () => facade('#cbc8c2', '#62788f', '#e4e2de', 2, 2, false),     // 사무실: 콘크리트
+  fHigh: () => facade('#7f93a8', '#a9bfd4', '#8195aa', 1, 2, true)      // 고층: 유리 띠 (멀리서 무늬가 깨지지 않게 단순하게)
+};
+for (const [cls, w] of Object.entries(CLASS_W)) {
+  const car = !['path', 'pedestrian', 'track'].includes(cls);
+  FACADES['tRoad-' + cls] = () => texStrip(car ? 'asphalt' : 'alley', w);   // 차도 폭 w m
+  FACADES['tWalk-' + cls] = () => texStrip('pavers', w + 6);               // 양쪽 보도 3m씩
+}
+
+const koName = ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name_en']];
+const hide = l => { l.layout = { ...(l.layout || {}), visibility: 'none' }; };
+const isName = l => l.type === 'symbol' && l.layout?.['text-field'] && JSON.stringify(l.layout['text-field']).includes('name');
+
+const map = new maplibregl.Map({ container: 'map', center: hero.pos, zoom: 18, pitch: 70, maxZoom: 24, maxPitch: 120,
+  interactive: false, centerClampedToGround: false, attributionControl: { compact: true } });
+map.setCenterClampedToGround(false);
+const addFacade = id => { try { if (FACADES[id] && !map.hasImage(id)) map.addImage(id, FACADES[id]()); } catch { } };
+map.on('styleimagemissing', e => addFacade(e.id));
+texReady.then(() => map.setStyle(STYLE, { transformStyle: (_, s) => {
+  const real = !!(texImg.asphalt && texImg.pavers && texImg.alley && texImg.ground && texImg.brick && texImg.plaster);
+  for (const l of s.layers) {
+    if (isName(l)) l.layout['text-field'] = koName;
+    // 눈높이에서 바닥에 번지는 길 이름·화살표·도로 번호, 원래 도로 선(가는 선), 지하 노선은 숨김
+    if (l.type === 'symbol' && (/oneway|one_way|shield|highway-name/.test(l.id) || l.layout?.['symbol-placement'] === 'line')) hide(l);
+    if (l.type === 'line' && /^(road|bridge|tunnel|highway)/.test(l.id)) hide(l);
+    if (l['source-layer'] === 'transportation' && l.type === 'fill' && /tunnel/.test(l.id)) hide(l);
+    if (l.id === 'background') l.paint = { 'background-color': real ? '#bdb9b1' : '#d8d3c9' };   // 바닥 무늬는 줌마다 크기가 변해서(미터가 아님) 단색
+  }
+  let i = s.layers.findIndex(l => l.type === 'fill-extrusion');
+  if (i < 0) {
+    i = s.layers.findIndex(l => l.type === 'symbol');
+    s.layers.splice(i, 0, { id: '3d-buildings', source: 'openmaptiles', 'source-layer': 'building', type: 'fill-extrusion', minzoom: 13, paint: {
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 10], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } });
+  }
+  // 건물: 낮은 건물은 창문 무늬, 높은 빌딩(40m~)은 무늬 없이 유리색 (멀리서 무늬가 깨져 보이지 않게)
+  const b = s.layers[i], hgt = ['coalesce', ['get', 'render_height'], 8];
+  const high = { ...b, id: 'bld-high', filter: ['>=', hgt, 40], paint: { ...b.paint, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true,
+    'fill-extrusion-color': ['interpolate', ['linear'], hgt, 40, '#a7b6c6', 150, '#8ea2b8'] } };
+  delete high.paint['fill-extrusion-pattern'];
+  b.filter = ['<', hgt, 40];
+  b.paint = { ...b.paint, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true,
+    'fill-extrusion-pattern': real ? ['step', hgt, ['case', ['==', ['%', ['to-number', ['id'], 0], 3], 0], 'fPlaster', 'fBrick'], 14, 'fPlaster']
+                                   : ['step', hgt, 'fLow', 14, 'fMid'] };
+  delete b.paint['fill-extrusion-color'];
+  s.layers.splice(i + 1, 0, high);
+  const src = 'openmaptiles', sl = 'transportation';
+  s.layers.splice(i, 0,
+    // 인도: 차도 양쪽 3m씩 보도블록
+    { id: 'st-walk', type: 'line', source: src, 'source-layer': sl, filter: ['all', onGround, isCar], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: real ? { 'line-pattern': ['concat', 'tWalk-', ['get', 'class']], 'line-width': meters(['+', roadW, 6]) } : { 'line-color': '#c9c2b6', 'line-width': meters(['+', roadW, 6]) } },
+    { id: 'st-curb', type: 'line', source: src, 'source-layer': sl, filter: ['all', onGround, isCar], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#9c9a96', 'line-width': meters(['+', roadW, 0.5]) } },
+    // 차도: 아스팔트 / 골목·산책로: 밝은 포장
+    { id: 'st-road', type: 'line', source: src, 'source-layer': sl, filter: onGround, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: real ? { 'line-pattern': ['concat', 'tRoad-', ['get', 'class']], 'line-width': meters(roadW) }
+                  : { 'line-color': ['case', isCar, '#5f6268', '#d6cfc3'], 'line-width': meters(roadW) } },
+    // 차선: 큰길 가운데 노란 선, 작은 길 흰 점선
+    { id: 'st-lane', type: 'line', source: src, 'source-layer': sl, minzoom: 17,
+      filter: ['all', onGround, ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary'], true, false]],
+      paint: { 'line-color': '#f2c94c', 'line-width': meters(0.3) } },
+    { id: 'st-dash', type: 'line', source: src, 'source-layer': sl, minzoom: 17,
+      filter: ['all', onGround, ['match', ['get', 'class'], ['tertiary', 'minor'], true, false]],
+      paint: { 'line-color': '#f4f4f0', 'line-width': meters(0.15), 'line-dasharray': [10, 10] } },
+    // 내 길: 바닥에 깔린 파란 안내선
+    { id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#e8467c', 'line-opacity': 0.55, 'line-width': routeW } });
+  s.sources.route = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+  s.light = { anchor: 'map', color: '#fff8ee', intensity: 0.3, position: [1.4, 210, 35] };
+  // 하늘: 실사 하늘 사진을 지도 뒤(#sky)에 깔고, 지도 하늘은 투명하게 (먼 땅의 옅은 안개만 남김)
+  s.sky = real && TEX.sky
+    ? { 'sky-color': 'rgba(0,0,0,0)', 'horizon-color': 'rgba(0,0,0,0)', 'fog-color': '#dfe6ee',
+        'sky-horizon-blend': 0, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0 }
+    : { 'sky-color': '#6fb3ea', 'horizon-color': '#eaf2f8', 'fog-color': '#e6edf2',
+        'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.8, 'atmosphere-blend': 0 };
+  return s;
+} }));
+if (TEX?.sky) { $('sky').style.backgroundImage = `url(${TEX.sky})`; }
+function drawSky() {   // 하늘 사진을 카메라 방향·기울기에 맞춰 옮김 (360° 사진 = 가로 360°, 세로 90°+α)
+  if (!TEX?.sky) return;
+  const w = innerWidth, h = H(), f = h / 2 / Math.tan(rad(fov / 2)), ppd = f * Math.PI / 180;
+  const W = 360 * ppd, horizonY = h / 2 - f * Math.tan(rad(90 - cam.p));
+  const x = w / 2 - (((cam.yaw - 210) / 360 + 0.596) % 1 + 1) % 1 * W;   // 사진 속 해(가로 59.6%)를 건물 빛 방향(210°)에 맞춤
+  $('sky').style.backgroundSize = `${W}px ${(90 + TEX.skyBelow) * ppd}px`;
+  $('sky').style.backgroundPosition = `${x}px ${horizonY - 90 * ppd}px`;
+}
+
+const mini = new maplibregl.Map({ container: 'mini', center: hero.pos, zoom: 16.4, interactive: false, attributionControl: false });
+mini.setStyle(STYLE, { transformStyle: (_, s) => {
+  for (const l of s.layers) {
+    if (isName(l)) l.layout['text-field'] = koName;
+    if (l.type === 'fill-extrusion' || (l.type === 'symbol' && !/highway-name/.test(l.id)) || /tunnel|rail|transit/.test(l.id)) hide(l);
+  }
+  s.sources.route = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+  s.layers.push({ id: 'route-line', type: 'line', source: 'route', paint: { 'line-color': '#ff3d8b', 'line-width': 4 } });
+  return s;
+} });
+
+/* ---------------- 나 (블록 사람) ---------------- */
+function box(parent, [w, h, d], [x, y, z], color, cls, faceColor = {}) {
+  const part = document.createElement('div'); part.className = 'part ' + (cls || '');
+  part.style.transform = `translate3d(${x}px,${y}px,${z}px)`;
+  const sw = document.createElement('div'); sw.className = 'sw'; part.appendChild(sw);
+  const F = [['f', w, h, 0, h / 2, d / 2, ''], ['b', w, h, 0, h / 2, -d / 2, 'rotateY(180deg)'],
+    ['r', d, h, w / 2, h / 2, 0, 'rotateY(90deg)'], ['l', d, h, -w / 2, h / 2, 0, 'rotateY(-90deg)'],
+    ['t', w, d, 0, 0, 0, 'rotateX(90deg)'], ['u', w, d, 0, h, 0, 'rotateX(-90deg)']];
+  for (const [n, fw, fh, cx, cy, cz, R] of F) {
+    const f = document.createElement('div'); f.className = 'face ' + n;
+    f.style.cssText = `width:${fw}px;height:${fh}px;background-color:${faceColor[n] || color};transform:translate3d(${cx - fw / 2}px,${cy - fh / 2}px,${cz}px) ${R}`;
+    if (cls === 'head' && n === 'f') f.innerHTML = '<div class="eyes"><i></i><i></i></div>';
+    sw.appendChild(f);
+  }
+  parent.appendChild(part);
+}
+(() => {   // 단위 1 = 1cm, 발바닥이 (0,0), 위쪽이 -y
+  const rig = $('rig'), SK = '#f0c39a', HAIR = '#3b2a1e';
+  const sh = document.createElement('div'); sh.className = 'shadow'; rig.appendChild(sh);
+  box(rig, [17, 86, 17], [-9.5, -86, 0], '#2d3a5c', 'leg l', { u: '#1b1b2f' });
+  box(rig, [17, 86, 17], [9.5, -86, 0], '#2d3a5c', 'leg r', { u: '#1b1b2f' });
+  box(rig, [38, 58, 21], [0, -144, 0], '#3b82f6', 'torso');
+  box(rig, [13, 60, 13], [-25.5, -143, 0], SK, 'arm l', { t: '#3b82f6' });
+  box(rig, [13, 60, 13], [25.5, -143, 0], SK, 'arm r', { t: '#3b82f6' });
+  box(rig, [26, 26, 26], [0, -171, 0], SK, 'head', { t: HAIR, b: HAIR });
+})();
+
+/* ---------------- 건물 (카메라가 벽 뒤로 숨지 않게) ---------------- */
+let blds = [], bldAt = null, bldT = 0;
+function refreshBlds() {
+  let fs = [];
+  try { fs = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }); } catch { return; }
+  const out = [], R = 200 / 111320;
+  for (const f of fs) {
+    const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const rings of polys) {
+      let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+      for (const [x, y] of rings[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < hero.pos[0] - R * 1.3 || x0 > hero.pos[0] + R * 1.3 || y1 < hero.pos[1] - R || y0 > hero.pos[1] + R) continue;
+      out.push({ bb: [x0, y0, x1, y1], rings, h: f.properties.render_height ?? 10 });
+    }
+  }
+  if (out.length || !blds.length) { blds = out; bldAt = hero.pos.slice(); }
+}
+function pip(p, rings) {
+  let inside = false;
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function bldAtPt(p) {
+  for (const b of blds) if (p[0] >= b.bb[0] && p[0] <= b.bb[2] && p[1] >= b.bb[1] && p[1] <= b.bb[3] && pip(p, b.rings)) return Math.max(b.h, 1);
+  return 0;
+}
+
+/* ---------------- 카메라 ---------------- */
+const H = () => map.getCanvas().clientHeight || innerHeight;
+function zoomFor(L) { return Math.log2(H() / 2 / Math.tan(rad(fov / 2)) * 40075016.7 * Math.cos(rad(hero.pos[1])) / (512 * L)); }
+function setFov() { fov = Math.max(56,Math.min(75, 2 * deg(Math.atan(Math.tan(rad(35)) * innerHeight / innerWidth)))); map.setVerticalFieldOfView(fov); }
+function camOpts() {
+  const P = cam.p, D = cam.dNow, s = Math.sin(rad(P)), c = Math.cos(rad(P));
+  const cpos = offsetLL(hero.pos, cam.yaw + 180, D * s), alt = TH + D * c;
+  const L = Math.max(D, 7);   // 지도 '가운데 점'을 시선 방향 L미터 앞 허공에 둠 (너무 가까우면 줌 한도를 넘어서)
+  return { center: offsetLL(cpos, cam.yaw, L * s), elevation: alt - L * c, zoom: zoomFor(L), pitch: P, bearing: cam.yaw };
+}
+function camLimit() {   // 나와 카메라 사이에 건물이 있으면 카메라를 벽 앞으로 당김
+  const s = Math.sin(rad(cam.p)), c = Math.cos(rad(cam.p));
+  if (bldAtPt(hero.pos)) return cam.d;
+  for (let t = 0.5; t <= cam.d * s + 0.4; t += 0.35) {
+    const h = bldAtPt(offsetLL(hero.pos, cam.yaw + 180, t));
+    if (h && h > TH + (t / s) * c) return Math.max(0.9, (t - 0.45) / s);
+  }
+  return cam.d;
+}
+
+/* ---------------- 경로 계산 ---------------- */
+function pointAt(d) {
+  const c = route.coords, cum = route.cum; d = Math.max(0, Math.min(route.total, d));
+  let i = 0; while (i < c.length - 2 && cum[i + 1] < d) i++;
+  const seg = cum[i + 1] - cum[i], t = seg ? (d - cum[i]) / seg : 0;
+  return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+}
+function project(p) {   // 내 위치를 경로 위로 → 출발점에서 몇 m 왔는지
+  const c = route.coords, k = Math.cos(rad(p[1]));
+  let best = { off: Infinity, along: 0 };
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = c[i][1] - p[1], dx = (c[i + 1][0] - p[0]) * k - ax, dy = c[i + 1][1] - p[1] - ay;
+    const L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy) * 111320;
+    if (off < best.off) best = { off, along: route.cum[i] + t * (route.cum[i + 1] - route.cum[i]) };
+  }
+  return best;
+}
+const TURN = { left: ['←', '왼쪽으로'], right: ['→', '오른쪽으로'], 'slight left': ['↖', '왼쪽 비스듬히'], 'slight right': ['↗', '오른쪽 비스듬히'],
+  'sharp left': ['↰', '왼쪽으로 크게'], 'sharp right': ['↱', '오른쪽으로 크게'], uturn: ['↶', '되돌아'], straight: ['↑', '쭉'] };
+function updateGuide() {
+  if (!route) return $('guide').classList.remove('show');
+  $('guide').classList.add('show'); rvNext = null; $('bRv').classList.remove('show');
+  const left = route.total - along;
+  const next = route.steps.find(s => s.along > along + 2 && s.type !== 'depart');
+  const sub = `도착까지 ${Math.round(left)}m · 약 ${Math.max(1, Math.round(left / WALK / 60))}분`;
+  if (left < 8 || !next) { $('gArrow').textContent = '◉'; $('gMain').textContent = left < 8 ? '도착했어요!' : `${Math.round(left)}m 앞 도착`; $('gSub').textContent = dest?.name || ''; return; }
+  const [ic, word] = next.type === 'arrive' ? ['◉', ''] : (TURN[next.mod] || TURN.straight);
+  const m = Math.round(next.along - along);
+  $('gArrow').textContent = m > 60 ? '↑' : ic;
+  $('gMain').textContent = next.type === 'arrive' ? `${m}m 앞 도착` : m > 60 ? `${m}m 쭉 가기` : `${m}m 앞에서 ${word} ${next.mod === 'straight' ? '가기' : '꺾기'}`;
+  $('gSub').textContent = (next.name ? next.name + ' 쪽 · ' : '') + sub;
+  rvNext = next.type === 'arrive' || next.mod === 'straight' ? null : next;
+  $('bRv').classList.toggle('show', !!rvNext);
+  // 실제로 걷는 중(내 위치 따라가기)이면 갈림길 35m 앞에서 한 번 저절로 보여 줘요
+  if (rvNext && follow && m < 35 && !rvAuto.has(rvNext)) { rvAuto.add(rvNext); openRv(rvNext); }
+}
+
+/* ---------------- 로드뷰: 갈림길의 실제 사진 (카카오맵 API) ----------------
+   키 받는 곳: developers.kakao.com → 내 애플리케이션 → 앱 키 → JavaScript 키
+   (플랫폼 Web에 https://gilchi-map.pages.dev 등록, 제품 설정 → 카카오맵 ON) */
+const KAKAO_KEY = '735f7e7bc3a12d0d61235cab2cb8cc53';
+let rvNext = null, rvStep = null, rv = null, rvClient = null, kakaoP = null;
+const rvAuto = new Set();
+function loadKakao() {
+  if (!KAKAO_KEY) return Promise.reject('nokey');
+  return kakaoP ||= new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KAKAO_KEY}&autoload=false`;
+    s.onload = () => kakao.maps.load(ok); s.onerror = () => { kakaoP = null; no('load'); };
+    document.head.appendChild(s);
+  });
+}
+function rvSay(msg) { $('rvMsg').textContent = msg; $('rvMsg').style.display = msg ? 'grid' : 'none'; }
+async function openRv(step) {
+  if (!route || !step) return;
+  rvStep = step;
+  const [ic, word] = TURN[step.mod] || TURN.straight;
+  const m = Math.max(0, Math.round(step.along - along));
+  $('rvArrow').textContent = ic;
+  $('rvTitle').innerHTML = `이 갈림길에서 ${esc(word)} 꺾어요<small>${m}m 앞${step.name ? ' · ' + esc(step.name) + ' 쪽' : ''} · 끌어서 둘러볼 수 있어요</small>`;
+  $('rvBox').classList.add('show'); rvSay('로드뷰 불러오는 중…');
+  // 갈림길 12m 앞에 서서 갈림길 쪽을 바라본 모습 = 실제로 걸어가며 보게 될 모습
+  const T = pointAt(step.along), A = pointAt(Math.max(0, step.along - 12));
+  const pan = bearing(A, T);
+  try { await loadKakao(); } catch (e) { return rvSay(e === 'nokey' ? '카카오 키가 아직 없어서 로드뷰를 못 보여 줘요.' : '로드뷰를 불러오지 못했어요. 인터넷을 확인해 주세요.'); }
+  if (rvStep !== step) return;
+  rv ||= new kakao.maps.Roadview($('rv')); rvClient ||= new kakao.maps.RoadviewClient();
+  rv.relayout();
+  const tryAt = (p, r, next) => rvClient.getNearestPanoId(new kakao.maps.LatLng(p[1], p[0]), r, id => {
+    if (rvStep !== step) return;
+    if (id == null) return next ? next() : rvSay('이 갈림길은 로드뷰 사진이 없어요.');
+    kakao.maps.event.addListener(rv, 'init', function once() {
+      kakao.maps.event.removeListener(rv, 'init', once);
+      rv.setViewpoint({ pan, tilt: 0, zoom: 0 }); rvSay('');
+    });
+    rv.setPanoId(id, new kakao.maps.LatLng(p[1], p[0]));
+  });
+  tryAt(A, 30, () => tryAt(T, 60));
+}
+function closeRv() { rvStep = null; $('rvBox').classList.remove('show'); }
+$('bRv').onclick = e => { e.stopPropagation(); $('rvBox').classList.contains('show') ? closeRv() : openRv(rvNext); };
+$('rvClose').onclick = closeRv;
+addEventListener('resize', () => rv && rv.relayout());
+async function findRoute() {
+  const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${hero.pos[0]},${hero.pos[1]};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+  $('gMain').textContent = '길 찾는 중…'; $('gSub').textContent = ''; $('gArrow').textContent = '…'; $('guide').classList.add('show');
+  try {
+    const r = (await (await fetch(url)).json()).routes?.[0];
+    if (!r) throw 0;
+    const coords = r.geometry.coordinates, cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + dist(coords[i - 1], coords[i]));
+    const steps = []; let acc = 0;
+    for (const s of r.legs[0].steps) { steps.push({ along: acc, type: s.maneuver.type, mod: s.maneuver.modifier, name: s.name }); acc += s.distance; }
+    const k = cum[cum.length - 1] / (acc || 1); steps.forEach(s => s.along *= k);   // 단계 거리를 선 길이에 맞춤
+    route = { coords, cum, total: cum[cum.length - 1], steps }; along = 0;
+    const fc = { type: 'Feature', geometry: r.geometry };
+    map.getSource('route').setData(fc); mini.getSource('route')?.setData(fc);
+    $('bSim').disabled = false;
+    cam.yaw = bearing(coords[0], pointAt(15)); hero.h = cam.yaw;
+    updateGuide();
+  } catch { $('gArrow').textContent = '!'; $('gMain').textContent = '길을 못 찾았어요'; $('gSub').textContent = '잠시 뒤 다시 해 보세요'; }
+}
+
+/* ---------------- 매 프레임 ---------------- */
+let last = performance.now(), streetT = 0;
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (now - bldT > 400 && (!bldAt || !blds.length || dist(bldAt, hero.pos) > 40)) { bldT = now; refreshBlds(); }
+  hero.spd = 0;
+  let goal = null;   // 이번 프레임에 내가 향하는 방향
+  const ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0), iy = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);   // 컴퓨터에서 시험용 걷기
+  if (sim && route) {
+    along = Math.min(route.total, along + SIM * dt);
+    const np = pointAt(along), ahead = pointAt(along + 6);
+    hero.spd = SIM; goal = bearing(np, ahead); hero.pos = np;
+    if (along >= route.total) stopSim();
+  } else if (ix || iy) {
+    follow = false; $('bMe').classList.remove('on');
+    goal = cam.yaw + deg(Math.atan2(ix, iy)); hero.spd = WALK * (keys.shift ? 3 : 1);
+    const np = offsetLL(hero.pos, hero.h, hero.spd * dt);
+    if (!bldAtPt(np) || bldAtPt(hero.pos)) hero.pos = np;
+  } else if (follow && gps) {   // 실제로 걸으면 나도 따라 걸어요
+    const d = dist(hero.pos, gps);
+    if (d > 80) hero.pos = gps.slice();
+    else if (d > 0.6) { goal = bearing(hero.pos, gps); hero.spd = Math.min(d * 1.5, 4); hero.pos = offsetLL(hero.pos, goal, Math.min(d, hero.spd * dt)); }
+  }
+  if (goal != null) {
+    hero.h = angleLerp(hero.h, goal, 1 - Math.exp(-dt * 8));
+    if (now - lastOrbit > 2500) cam.yaw = angleLerp(cam.yaw, hero.h, 1 - Math.exp(-dt * (sim ? 2.5 : 1)));   // 카메라가 내 등 뒤로 돌아옴
+  }
+  if (route && !sim && (follow || ix || iy)) { const pr = project(hero.pos); if (pr.off < 40) along = pr.along; }
+  const want = camLimit();
+  cam.dNow = want < cam.dNow ? want : cam.dNow + (want - cam.dNow) * (1 - Math.exp(-dt * 3));
+  map.jumpTo(camOpts());
+  drawSky();
+  drawHero();
+  mini.jumpTo({ center: hero.pos, bearing: cam.yaw });
+  $('me').style.transform = `rotate(${hero.h - cam.yaw}deg)`;
+  $('north').style.transform = `rotate(${-cam.yaw}deg) translateY(-48px) rotate(${cam.yaw}deg)`;
+  if (now - streetT > 700) { streetT = now; streetName(); updateGuide(); }
+  requestAnimationFrame(tick);
+}
+function drawHero() {
+  const pt = map.project(hero.pos), h = H(), w = map.getCanvas().clientWidth || innerWidth;
+  const f = h / 2 / Math.tan(rad(fov / 2));
+  const depth = Math.max(0.6, cam.dNow + (TH - 0.9) * Math.cos(rad(cam.p)));
+  const el = $('hero'), rig = $('rig');
+  el.style.transform = `translate(${pt.x}px,${pt.y}px)`;
+  el.style.perspective = f + 'px';
+  el.style.perspectiveOrigin = `${w / 2 - pt.x}px ${h / 2 - pt.y}px`;
+  el.style.opacity = cam.dNow < 1.6 ? 0.35 : 1;
+  // 카메라가 내려다보는 만큼 사람 위쪽(머리)이 카메라 쪽으로 와야 해요 → rotateX(음수)
+  rig.style.transform = `scale(${f / depth / 100}) rotateX(${cam.p - 90}deg) rotateY(${180 - angDiff(cam.yaw, hero.h)}deg)`;
+  rig.classList.toggle('walk', hero.spd > 0.2);
+}
+function streetName() {
+  try {
+    const c = mini.project(hero.pos), r = 22, nm = f => f.properties['name:ko'] || f.properties.name;
+    const road = mini.queryRenderedFeatures([[c.x - r, c.y - r], [c.x + r, c.y + r]]).find(f => f.sourceLayer === 'transportation_name' && nm(f) &&
+      f.properties.brunnel !== 'tunnel' && !/rail|subway|transit/.test(f.properties.class || ''));
+    const poi = map.queryRenderedFeatures({ layers: map.getStyle().layers.filter(l => l['source-layer'] === 'poi').map(l => l.id) }).find(nm);
+    $('street').innerHTML = (road ? esc(nm(road)) : '') + (poi ? `<small>${esc(nm(poi))} 근처</small>` : '');
+  } catch { }
+}
+
+/* ---------------- 검색 ---------------- */
+$('sbox').onsubmit = async e => {
+  e.preventDefault(); $('q').blur();
+  const q = $('q').value.trim(); if (!q) return;
+  const ul = $('results'); ul.innerHTML = '<li>찾는 중…</li>';
+  const p = hero.pos, vb = [p[0] - 0.3, p[1] + 0.3, p[0] + 0.3, p[1] - 0.3].join(',');
+  try {
+    const list = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=ko&viewbox=${vb}&q=${encodeURIComponent(q)}`)).json();
+    ul.innerHTML = list.length ? '' : '<li>못 찾았어요. 다른 이름으로 해 보세요</li>';
+    for (const it of list) {
+      const li = document.createElement('li'), name = it.name || it.display_name.split(',')[0];
+      li.innerHTML = `${esc(name)}<small>${esc(it.display_name)}</small>`;
+      li.onclick = () => { ul.innerHTML = ''; $('q').value = name; setDest(+it.lon, +it.lat, name); };
+      ul.appendChild(li);
+    }
+  } catch { ul.innerHTML = '<li>검색이 안 돼요. 인터넷을 확인해 주세요</li>'; }
+};
+function setDest(lng, lat, name) {
+  dest = { lng, lat, name }; stopSim();
+  if (!destMarker) {
+    const el = document.createElement('div');
+    el.innerHTML = '<svg class="pin" viewBox="0 0 34 46"><path d="M17 45C17 45 2 27 2 16a15 15 0 0 1 30 0c0 11-15 29-15 29z" fill="#ff4d5a" stroke="#1b1b2f" stroke-width="2.5"/><circle cx="17" cy="16" r="6" fill="#fff"/></svg>';
+    destMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' });
+  }
+  destMarker.setLngLat([lng, lat]).addTo(map);
+  findRoute();
+}
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+function stopSim() { sim = false; $('bSim').classList.remove('on'); $('bSim').innerHTML = PLAY; }
+$('bSim').onclick = () => {
+  if (!route) return;
+  if (sim) return stopSim();
+  if (along >= route.total - 1) along = 0;
+  sim = true; follow = false; $('bMe').classList.remove('on'); lastOrbit = -1e9;
+  $('bSim').classList.add('on'); $('bSim').innerHTML = PAUSE;
+};
+$('bMe').onclick = () => {
+  if (!navigator.geolocation) return alert('이 브라우저는 위치를 알 수 없어요');
+  stopSim();
+  navigator.geolocation.getCurrentPosition(p => {
+    gps = [p.coords.longitude, p.coords.latitude]; hero.pos = gps.slice(); blds = []; bldAt = null;
+    follow = true; $('bMe').classList.add('on');
+    if (dest) findRoute();
+  }, () => alert('위치를 가져오지 못했어요. 위치 권한을 확인해 주세요.'), { enableHighAccuracy: true, timeout: 10000 });
+  if (watchId == null) watchId = navigator.geolocation.watchPosition(p => { gps = [p.coords.longitude, p.coords.latitude]; }, () => { }, { enableHighAccuracy: true });
+};
+
+/* ---------------- 둘러보기: 끌기=고개 돌리기, 두 손가락/휠=가까이·멀리 ---------------- */
+const pads = new Map(); let pinch0 = null;
+const pinchDist = () => { const p = [...pads.values()]; return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+const pad = $('pad');
+pad.addEventListener('pointerdown', e => {
+  $('results').innerHTML = ''; $('q').blur();
+  pads.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pads.size === 2) pinch0 = { d: pinchDist(), cam: cam.d };
+  pad.setPointerCapture(e.pointerId);
+});
+pad.addEventListener('pointermove', e => {
+  const p = pads.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (pads.size >= 2) { if (pinch0) cam.d = Math.max(D_MIN, Math.min(D_MAX, pinch0.cam * pinch0.d / Math.max(20, pinchDist()))); return; }
+  cam.yaw += dx * 0.28; cam.p = Math.max(P_MIN, Math.min(P_MAX, cam.p - dy * 0.16));
+  lastOrbit = performance.now();
+});
+const up = e => { pads.delete(e.pointerId); if (pads.size < 2) pinch0 = null; };
+pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+pad.addEventListener('wheel', e => { e.preventDefault(); cam.d = Math.max(D_MIN, Math.min(D_MAX, cam.d * Math.exp(e.deltaY * 0.0015))); }, { passive: false });
+pad.addEventListener('contextmenu', e => e.preventDefault());
+const KEY = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift' };
+addEventListener('keydown', e => { if (KEY[e.code] && document.activeElement !== $('q')) { keys[KEY[e.code]] = true; e.preventDefault(); } });
+addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+addEventListener('resize', setFov);
+
+setFov();
+requestAnimationFrame(tick);
+</script>
+
+<!-- ============ 건물과 나를 실제 미터로 직접 그리기 (three.js) ============
+     지도와 똑같은 카메라 행렬을 써서, 1 = 1m 인 3D 세상에 건물 벽·창문·유리와 사람(Blender로 정리한 모델)을 세워요.
+     지도 프로그램의 무늬는 화면 픽셀 기준이라 크기가 들쭉날쭉해서 → 건물은 여기서 직접 그려요. -->
+<script src="models/avatar.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ---- 실제 크기 (단위: 미터) ---- */
+const M = {
+  person: 1.70,                 // 내 키
+  villaFloor: 3.0, villaBay: 3.0, villaWin: [1.4, 1.3, 0.9],    // 빌라: 층 높이, 창 간격, 창 [가로, 세로, 바닥에서 창턱까지]
+  brickPhoto: 0.9,              // 벽돌 사진 한 장이 덮는 크기 (벽돌 약 12줄 = 0.9m)
+  officeFloor: 3.4, officeBay: 3.5, officeWin: [2.6, 1.7, 0.9],
+  plasterPhoto: 2.0,
+  glassFloor: 3.8, glassPanel: 1.5, spandrel: 0.9, mullion: 0.06, // 유리 빌딩: 층 높이, 유리 한 장 폭, 층 사이 불투명 띠, 창틀 굵기
+  glassFrom: 30,                // 이 높이(m) 이상은 유리 빌딩
+  officeFrom: 14,               // 이 높이 이상은 사무실(흰 벽)
+  radius: 1500,                 // 내 주변 몇 m까지 건물을 그릴지
+};
+const PPM = 64;                 // 벽 그림 해상도: 1m = 64px
+
+await texReady;
+const renderer = { r: null };
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xdfe6ee, 300, M.radius);
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x8a8178, 2.2));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+{ const b = rad(210), e = rad(48); sun.position.set(Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e)).multiplyScalar(100); }
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera();
+camera.matrixAutoUpdate = false;
+
+/* ---- 좌표: 기준점(origin)에서 동쪽 x, 위 y, 남쪽 z (미터) ---- */
+let origin = null, oMerc = null, S = 1;
+function setOrigin(ll) { origin = ll.slice(); oMerc = maplibregl.MercatorCoordinate.fromLngLat(ll, 0); S = oMerc.meterInMercatorCoordinateUnits(); }
+function toLocal(ll) { const m = maplibregl.MercatorCoordinate.fromLngLat(ll, 0); return [(m.x - oMerc.x) / S, (m.y - oMerc.y) / S]; }
+
+/* ---- 벽 그림 (캔버스로 만듦, 크기는 모두 미터 × PPM) ---- */
+function canvas(wM, hM) { const c = document.createElement('canvas'); c.width = Math.round(wM * PPM); c.height = Math.round(hM * PPM); return [c, c.getContext('2d')]; }
+function tilePhoto(g, img, photoM, wM, hM, tint) {
+  const p = photoM * PPM;
+  if (img) for (let x = 0; x < wM * PPM; x += p) for (let y = 0; y < hM * PPM; y += p) g.drawImage(img, x, y, p, p);
+  else { g.fillStyle = tint; g.fillRect(0, 0, wM * PPM, hM * PPM); }
+}
+function windowGlass(g, x, y, w, h, frame) {
+  g.fillStyle = frame; g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  const gr = g.createLinearGradient(x, y, x + w * 0.6, y + h); gr.addColorStop(0, '#9fb6cc'); gr.addColorStop(0.45, '#4d6276'); gr.addColorStop(1, '#2a3846');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.fillStyle = frame; g.fillRect(x + w / 2 - 2, y, 4, h);   // 가운데 창틀
+}
+function wallTex(img, photoM, tint, floorM, bayM, [ww, wh, sill], frame) {
+  const [c, g] = canvas(bayM * 2, floorM);                     // 창 2칸 × 1층
+  tilePhoto(g, img, photoM, bayM * 2, floorM, tint);
+  for (let i = 0; i < 2; i++) windowGlass(g, (i * bayM + (bayM - ww) / 2) * PPM, (floorM - sill - wh) * PPM, ww * PPM, wh * PPM, frame);
+  return [c, bayM * 2, floorM];
+}
+function glassTex() {
+  const W = M.glassPanel * 2, H = M.glassFloor, [c, g] = canvas(W, H);
+  // 유리에 하늘이 비친 색 (위는 밝은 하늘색, 아래로 갈수록 살짝 진하게)
+  const gr = g.createLinearGradient(0, 0, W * PPM * 0.4, H * PPM); gr.addColorStop(0, '#b8d0e6'); gr.addColorStop(0.5, '#8eaecb'); gr.addColorStop(1, '#6d8eab');
+  g.fillStyle = gr; g.fillRect(0, 0, W * PPM, H * PPM);
+  g.fillStyle = '#5a6d7e'; g.fillRect(0, (H - M.spandrel) * PPM, W * PPM, M.spandrel * PPM);     // 층 사이 띠
+  g.fillStyle = '#b9c3cc';
+  for (let i = 0; i <= 2; i++) g.fillRect(i * M.glassPanel * PPM - M.mullion * PPM / 2, 0, M.mullion * PPM, H * PPM);   // 세로 창틀
+  g.fillRect(0, (H - M.spandrel) * PPM - 2, W * PPM, 4); g.fillRect(0, H * PPM - 4, W * PPM, 4);
+  return [c, W, H];
+}
+const maxAniso = () => renderer.r.capabilities.getMaxAnisotropy();
+function makeTex([c, wM, hM]) {
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso();
+  return { t, wM, hM };
+}
+let MAT = null;
+function makeMaterials() {
+  const brick = makeTex(wallTex(texImg.brick, M.brickPhoto, '#a0523c', M.villaFloor, M.villaBay, M.villaWin, '#e9e1d4'));
+  const office = makeTex(wallTex(texImg.plaster, M.plasterPhoto, '#d9d6cf', M.officeFloor, M.officeBay, M.officeWin, '#c9c6c0'));
+  const glass = makeTex(glassTex());
+  // 유리에 비치는 하늘: 하늘 사진(위쪽 절반)으로 360° 반사 그림을 만듦
+  let env = null;
+  if (texImg.sky) {
+    const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d');
+    g.fillStyle = '#8d8a84'; g.fillRect(0, 0, 2048, 1024);
+    g.drawImage(texImg.sky, 0, 0, 2048, 1024 * (90 + TEX.skyBelow) / 180);
+    env = new THREE.CanvasTexture(c); env.mapping = THREE.EquirectangularReflectionMapping; env.colorSpace = THREE.SRGBColorSpace;
+  }
+  MAT = {
+    brick: { tex: brick, m: new THREE.MeshLambertMaterial({ map: brick.t }) },
+    office: { tex: office, m: new THREE.MeshLambertMaterial({ map: office.t }) },
+    glass: { tex: glass, m: new THREE.MeshPhongMaterial({ map: glass.t, envMap: env, combine: THREE.MixOperation, reflectivity: 0.3, shininess: 90, specular: 0x8899aa }) },
+    roof: { m: new THREE.MeshLambertMaterial({ color: 0x8f8b85 }) },
+  };
+}
+
+/* ---- 건물 만들기: 지도 데이터의 바닥 모양 + 높이(m) → 벽·지붕 ---- */
+let city = null, builtAt = null, builtT = 0, dirty = true;
+function buildCity() {
+  let fs; try { fs = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }); } catch { return false; }
+  if (!fs.length) return false;
+  if (!origin || dist(origin, hero.pos) > 2000) setOrigin(hero.pos);
+  const best = new Map();   // 같은 건물이 여러 타일에 겹쳐 오면 하나만
+  for (const f of fs) {
+    const g = f.geometry; if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue;
+    const first = g.type === 'Polygon' ? g.coordinates[0][0] : g.coordinates[0][0][0];
+    if (dist(first, hero.pos) > M.radius) continue;
+    const n = JSON.stringify(g.coordinates).length, key = f.id ?? first.join();
+    if (!best.has(key) || best.get(key).n < n) best.set(key, { f, n });
+  }
+  const acc = { brick: [], office: [], glass: [], roof: [] };   // [x,y,z, nx,ny,nz, u,v] 묶음
+  const push = (arr, p, n, uv) => arr.push(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]);
+  for (const { f } of best.values()) {
+    const P = f.properties, top = +(P.render_height ?? 8), base = +(P.render_min_height ?? 0);
+    if (!(top > base)) continue;
+    const idn = typeof f.id === 'number' ? f.id : 0;
+    const kind = top >= M.glassFrom ? 'glass' : (top >= M.officeFrom || idn % 3 === 0) ? 'office' : 'brick';
+    const tex = { brick: [M.villaBay * 2, M.villaFloor], office: [M.officeBay * 2, M.officeFloor], glass: [M.glassPanel * 2, M.glassFloor] }[kind];
+    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const rings of polys) {
+      const loc = rings.map(r => { const p = r.map(toLocal); if (p.length > 1 && p[0][0] === p.at(-1)[0] && p[0][1] === p.at(-1)[1]) p.pop(); return p; });
+      loc.forEach((p, ri) => {
+        if (p.length < 3) return;
+        let A = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; A += a[0] * b[1] - b[0] * a[1]; }
+        const sgn = (A > 0 ? 1 : -1) * (ri ? -1 : 1);   // 바깥을 향하는 쪽
+        let u = 0;
+        for (let i = 0; i < p.length; i++) {
+          const a = p[i], b = p[(i + 1) % p.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 0.01) continue;
+          const n = [sgn * dz / L, 0, -sgn * dx / L];                 // 벽의 바깥 방향
+          const u0 = u / tex[0], u1 = (u + L) / tex[0], v0 = base / tex[1], v1 = top / tex[1]; u += L;   // 무늬 = 실제 m
+          const a0 = [a[0], base, a[1]], b0 = [b[0], base, b[1]], b1 = [b[0], top, b[1]], a1 = [a[0], top, a[1]];
+          const T = [[a0, [u0, v0]], [b0, [u1, v0]], [b1, [u1, v1]], [a0, [u0, v0]], [b1, [u1, v1]], [a1, [u0, v1]]];
+          // 삼각형 앞면(반시계)이 바깥을 보게
+          const out = (-dz * n[0] + dx * n[2]) > 0;
+          const order = out ? [0, 1, 2, 3, 4, 5] : [0, 2, 1, 3, 5, 4];
+          for (const k of order) push(acc[kind], T[k][0], n, T[k][1]);
+        }
+      });
+      // 지붕
+      const outer = loc[0]; if (!outer || outer.length < 3) continue;
+      const V = v => new THREE.Vector2(v[0], v[1]);
+      let tris; try { tris = THREE.ShapeUtils.triangulateShape(outer.map(V), loc.slice(1).filter(h => h.length >= 3).map(h => h.map(V))); } catch { continue; }
+      const all = outer.concat(...loc.slice(1).filter(h => h.length >= 3));
+      for (const [i, j, k] of tris) {
+        let A = all[i], B = all[j], C = all[k];
+        // 위를 보게: (B-A)×(C-A) 의 y가 + 여야 함 → x-z 평면에서 시계방향
+        if ((B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) < 0) [B, C] = [C, B];
+        for (const q of [A, B, C]) push(acc.roof, [q[0], top, q[1]], [0, 1, 0], [0, 0]);
+      }
+    }
+  }
+  const grp = new THREE.Group();
+  for (const k in acc) {
+    if (!acc[k].length) continue;
+    const buf = new THREE.InterleavedBuffer(new Float32Array(acc[k]), 8), geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+    geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+    geo.setAttribute('uv', new THREE.InterleavedBufferAttribute(buf, 2, 6));
+    const mesh = new THREE.Mesh(geo, MAT[k].m); mesh.frustumCulled = false; grp.add(mesh);
+  }
+  if (city) { scene.remove(city); city.traverse(o => o.geometry?.dispose()); }
+  city = grp; scene.add(city);
+  builtAt = hero.pos.slice(); builtT = performance.now(); dirty = false;
+  return true;
+}
+
+/* ---- 나: Blender로 정리한 사람 모델 (키 1.7m) ---- */
+let me = null, mixer = null, walk = null, idle = null, moving = false, mats = [];
+if (window.PERSON_GLB) {
+  const bin = Uint8Array.from(atob(window.PERSON_GLB), c => c.charCodeAt(0));
+  new GLTFLoader().parse(bin.buffer, '', g => {
+    const model = g.scene, box = new THREE.Box3().setFromObject(model), h = box.max.y - box.min.y;
+    model.scale.setScalar(M.person / h); model.position.y = -box.min.y * M.person / h;   // 발바닥 = 땅(0m)
+    model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; mats.push(o.material); } });
+    me = new THREE.Group(); me.add(model);
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.35, 24), new THREE.MeshBasicMaterial({ color: 0x1b1b2f, transparent: true, opacity: 0.28, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; me.add(shadow);
+    scene.add(me);
+    mixer = new THREE.AnimationMixer(model);
+    const clip = n => g.animations.find(a => a.name === n || a.name.endsWith('|' + n));
+    walk = mixer.clipAction(clip('Walk') || g.animations[0]);
+    idle = clip('Idle') ? mixer.clipAction(clip('Idle')) : null;
+    (idle || walk).play();
+  }, err => console.error('사람 모델을 못 불러왔어요', err));
+}
+
+/* ---- 지도 안에 끼워 넣는 3D 층 ---- */
+let lastT = performance.now();
+const layer = {
+  id: 'city3d', type: 'custom', renderingMode: '3d',
+  onAdd(m, gl) {
+    renderer.r = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+    renderer.r.autoClear = false;
+    makeMaterials();
+  },
+  render(gl, args) {
+    if (!origin) return;
+    const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    // 3D 세상(미터) → 지도 화면: 지도가 준 행렬 × (기준점 이동, 미터→메르카토르, y위·z남 → 지도 축)
+    const l = new THREE.Matrix4().makeTranslation(oMerc.x, oMerc.y, 0)
+      .multiply(new THREE.Matrix4().makeScale(S, S, S))
+      .multiply(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1));
+    // 카메라 실제 위치(안개·유리 반사용)
+    const b = rad(map.getBearing()), p = rad(map.getPitch());
+    const [ex, ez] = toLocal(offsetLL(hero.pos, cam.yaw + 180, cam.dNow * Math.sin(p)));   // camOpts()와 같은 계산: 내 뒤 D·sinP
+    const eye = new THREE.Vector3(ex, TH + cam.dNow * Math.cos(p), ez);
+    camera.position.copy(eye); camera.up.set(0, 1, 0); camera.updateMatrix(); camera.matrixWorld.copy(camera.matrix);
+    camera.lookAt(eye.clone().add(new THREE.Vector3(Math.sin(b) * Math.sin(p), -Math.cos(p), -Math.cos(b) * Math.sin(p))));
+    camera.updateMatrix(); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix).multiply(l).multiply(camera.matrixWorld);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    if (me) {
+      const [x, z] = toLocal(hero.pos);
+      me.position.set(x, 0, z);
+      me.rotation.y = Math.PI - rad(hero.h);   // 모델 앞(+z) → 내가 보는 방향 (북쪽 = -z)
+      const go = hero.spd > 0.2;
+      if (go !== moving && idle) { moving = go; const [a, c] = go ? [idle, walk] : [walk, idle]; c.reset().play(); a.crossFadeTo(c, 0.25, false); }
+      else if (!idle) walk.paused = !go;
+      walk.timeScale = Math.max(0.7, hero.spd / 1.4);
+      mixer.update(dt);
+      const op = cam.dNow < 1.6 ? 0.35 : 1;
+      for (const m of mats) { m.transparent = op < 1; m.opacity = op; }
+    }
+    renderer.r.resetState();
+    renderer.r.render(scene, camera);
+  }
+};
+setInterval(() => {
+  if (!map.getLayer('route-line')) return;   // 지도 모양이 아직 안 불러와짐
+  if (!map.getLayer('city3d')) {   // 도로·길 안내선 다음, 글자보다 앞에 그려야 땅에 덮이지 않아요
+    const L = map.getStyle().layers, i = L.findIndex(l => l.id === 'route-line');
+    map.addLayer(layer, L.slice(i + 1).find(l => l.type === 'symbol' || l.type === 'fill-extrusion')?.id);
+  }
+  if (!renderer.r) return;
+  const moved = builtAt && dist(builtAt, hero.pos) > 300;
+  if ((dirty && performance.now() - builtT > 2000) || moved || !city) {
+    if (buildCity() && !document.body.classList.contains('model3d')) {
+      // 지도 프로그램의 건물(픽셀 무늬)은 숨기고 미터로 그린 건물만 보여요
+      for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none');
+      if (me) document.body.classList.add('model3d');
+    }
+  }
+  if (me && city) document.body.classList.add('model3d');
+}, 500);
+map.on('sourcedata', e => { if (e.sourceId === 'openmaptiles' && e.tile) dirty = true; });
+window.__city3d = { scene, camera, get me() { return me; }, THREE };   // 시험용
+</script>
+</body>
+</html>
