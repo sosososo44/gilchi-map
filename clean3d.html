@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>길치지도 — 3D로 같이 걷는 길안내</title>
-<meta name="theme-color" content="#5b3df5">
+<title>길칮 — 길치도 찾아가는 3D 길안내</title>
+<meta name="theme-color" content="#43b0f2">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="길치지도">
-<link rel="manifest" href="manifest-c3d.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="길칮">
+<link rel="manifest" href="manifest-c3d.json?v=2">
+<link rel="icon" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <!-- 카카오톡·문자로 링크를 보냈을 때 보이는 미리보기 -->
 <meta property="og:type" content="website">
-<meta property="og:title" content="길치지도 — 길 몰라도 괜찮아, 3D로 같이 걸어요!">
-<meta property="og:description" content="3D 걷기 길안내, 대중교통, 친구 위치까지. 강아지·바나나·UFO… 27가지 캐릭터와 함께 걸어요">
+<meta property="og:title" content="길칮 — 길치도 찾아가는 3D 길안내">
+<meta property="og:description" content="분홍 길만 따라가면 도착! 3D 걷기 길안내, 대중교통, 친구 위치까지. 강아지·바나나·UFO… 27가지 캐릭터와 함께 걸어요">
 <meta property="og:url" content="https://gilchi-map.pages.dev/clean3d">
-<meta property="og:image" content="https://gilchi-map.pages.dev/og.png">
+<meta property="og:image" content="https://gilchi-map.pages.dev/og-v2.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="description" content="3D 걷기 길안내, 대중교통, 친구 위치까지. 27가지 캐릭터와 함께 걸어요">
@@ -241,7 +241,7 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <script>
 'use strict';
 /* =========================================================
-   길치 길안내
+   길칮 — 길치도 찾아가는 3D 길안내
    - 처음엔 가벼운 2D 지도: 출발지 → 도착지를 검색(또는 지도를 눌러)하고 경로를 봐요.
    - [3D 길안내 시작]을 누르면 그때 3D(three.js·사람 모델·실사 재질)를 불러와서, 내 뒤에서 보는 길안내로 바뀌어요.
      → 처음 열 때 무거운 것을 하나도 안 받아서 빨라요. 작은 지도를 누르면 다시 2D로.

@@ -119,5 +119,10 @@ export async function makeChar(c) {
     inner.rotation.z = Math.sin(ph / 2) * 0.06;
   }
   update(0, 0);
-  return { root, mats, def: c, update, dispose() { for (const m of mats) m.dispose(); } };
+  // 표지 그림용: 동작 하나의 한 순간으로 멈춰 세우기
+  function pose(name, k = 0.3) {
+    const cl = mixer && findClip(g.animations, name); if (!cl) return false;
+    mixer.stopAllAction(); const a = mixer.clipAction(cl); a.play(); a.time = cl.duration * k; mixer.update(0); return true;
+  }
+  return { root, mats, def: c, update, pose, clips: g.animations.map(a => last(a.name)), dispose() { for (const m of mats) m.dispose(); } };
 }
