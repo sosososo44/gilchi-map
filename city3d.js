@@ -103,6 +103,30 @@ function makeTex([c, wM, hM]) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso();
   return { t, wM, hM };
 }
+/* 밤 창문 불빛: 창문 자리만 칠한 작은 그림(1m = 8px)을 벽 무늬 N칸 × F층 크기로 만들어, 창마다 켜짐·꺼짐을 섞어요.
+   벽 무늬와 같은 좌표를 쓰고 반복 간격만 N×F배라서 무늬가 덜 반복돼 보여요. 낮엔 세기 0 (그리기 부담 거의 없음) */
+function litTex(tileW, tileH, wins, rate, N = 8, F = 6) {
+  const S = 8, c = document.createElement('canvas'); c.width = Math.round(tileW * N * S); c.height = Math.round(tileH * F * S);
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  const warm = ['#ffd48a', '#ffe2a8', '#fff0cc', '#ffcf7a', '#ffe9b8', '#d9e8ff'];   // 대부분 따뜻한 전등색, 가끔 흰 형광등
+  for (let i = 0; i < N; i++) for (let j = 0; j < F; j++) for (const [x, y, w, h] of wins) {
+    if (Math.random() > rate) continue;
+    g.fillStyle = warm[Math.floor(Math.random() * warm.length)];
+    g.fillRect((i * tileW + x) * S, (j * tileH + y) * S, w * S, h * S);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / N, 1 / F);
+  return t;
+}
+function windowLights() {   // 창문 자리(m, 위에서부터): 벽 무늬 그리는 식과 똑같이
+  const bay = (bayM, floorM, [ww, wh, sill]) => [0, 1].map(i => [i * bayM + (bayM - ww) / 2, floorM - sill - wh, ww, wh]);
+  const gp = M.glassPanel, gh = M.glassFloor - M.spandrel;
+  return {
+    brick: litTex(M.villaBay * 2, M.villaFloor, bay(M.villaBay, M.villaFloor, M.villaWin), 0.5),
+    office: litTex(M.officeBay * 2, M.officeFloor, bay(M.officeBay, M.officeFloor, M.officeWin), 0.45),
+    glass: litTex(gp * 2, M.glassFloor, [[0.05, 0, gp - 0.1, gh], [gp + 0.05, 0, gp - 0.1, gh]], 0.4, 10, 8),
+    apt: litTex(6.4, M.aptFloor, [[0.35, 0.35, 2.1, 2.05], [3.75, 0.35, 2.1, 2.05], [2.95, 0.75, 0.5, 1.2]], 0.55)
+  };
+}
 let MAT = null, envSrc = null, envDone = false;
 function makeMaterials() {
   const brick = makeTex(wallTex(texImg.brick, M.brickPhoto, '#a0523c', M.villaFloor, M.villaBay, M.villaWin, '#e9e1d4'));
@@ -127,11 +151,12 @@ function makeMaterials() {
     env = new THREE.CanvasTexture(c); env.mapping = THREE.EquirectangularReflectionMapping; env.colorSpace = THREE.SRGBColorSpace;
   }
   envSrc = env;
+  const lit = windowLights(), L = k => ({ emissiveMap: lit[k], emissive: 0xffffff, emissiveIntensity: 0 });
   MAT = {
-    brick: { tex: brick, m: std({ map: brick.t }), cast: true },
-    office: { tex: office, m: std({ map: office.t }), cast: true },
-    glass: { tex: glass, m: std({ map: glass.t, roughness: 0.15, metalness: 0.55 }), cast: true },
-    apt: { tex: apt, m: std({ map: apt.t }), cast: true },
+    brick: { tex: brick, m: std({ map: brick.t, ...L('brick') }), cast: true },
+    office: { tex: office, m: std({ map: office.t, ...L('office') }), cast: true },
+    glass: { tex: glass, m: std({ map: glass.t, roughness: 0.15, metalness: 0.55, ...L('glass') }), cast: true },
+    apt: { tex: apt, m: std({ map: apt.t, ...L('apt') }), cast: true },
     roof: { m: std({ roughness: 0.95 }), cast: true },
     deco: { m: std({ roughness: 0.7 }), cast: true },      // 옥상 설비·버스 정류장·의자
     land: { o: -50 },                                      // 바닥 그림(잔디·공원·물·주차장)은 buildLand에서
@@ -1003,6 +1028,9 @@ function applyWx3D() {
   hemi.color.copy(hemiC); hemi.groundColor.copy(groundC); hemi.intensity = hemiI;
   renderer.r.toneMappingExposure = expo;
   scene.fog.color.set(fogC); scene.fog.near = fogN; scene.fog.far = M.radius * fogF;
+  // 창문 불: 밤엔 켜고, 해 질 녘엔 조금, 낮엔 끄기
+  const glow = wx.night ? 0.9 : wx.dusk > 0.5 ? (wx.dusk - 0.5) * 1.2 : 0;
+  if (MAT) for (const k of ['brick', 'office', 'glass', 'apt']) MAT[k].m.emissiveIntensity = glow;
   scene.environmentIntensity = wx.night ? 0.3 : wx.kind === 'clear' || wx.kind === 'partly' ? 0.5 : 0.35;
 }
 
