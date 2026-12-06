@@ -8,6 +8,8 @@
   integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"
   integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous"></script>
+<script>/* 브이월드 키는 이 주소에서만 돼요: 파일로 열면 진짜 주소로 옮겨 가요 */
+if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.dev/real3d' + location.search); document.write('<plaintext style="display:none">'); }</script>
 <!-- 브이월드(국토교통부) 실사 3D 지도. 인증키는 https://gilchi-map.pages.dev 에서만 작동해요 -->
 <script src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=40A6ABB5-DD26-40AF-88C1-B69575B40B20"></script>
 <script src="models/avatar_m.js"></script>   <!-- 1 = 1m, 키 1.7m (blender/prep_avatar_m.py) -->
@@ -20,6 +22,8 @@
   #pad { position: absolute; inset: 0; z-index: 2; }
   #loading { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: #dfe3e8; color: #3c4043; font-size: 15px; }
   #loading.hide { display: none; }
+  #toast { position: absolute; left: 50%; bottom: calc(150px + var(--sb)); transform: translateX(-50%); z-index: 6; max-width: 88vw; padding: 10px 16px; border-radius: 20px; background: rgba(32,33,36,.88); color: #fff; font-size: 14px; line-height: 1.4; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
 
   #top { position: absolute; z-index: 4; left: 12px; right: 12px; top: calc(12px + var(--st)); max-width: 520px; }
   #sbox { display: flex; align-items: center; background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
@@ -67,6 +71,7 @@
   <button id="bSim" disabled title="미리 걷기"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
 </div>
 <div id="street"></div>
+<div id="toast"></div>
 <script>
 'use strict';
 /* =========================================================
@@ -306,14 +311,23 @@ E('bSim').onclick = () => {
   E('bSim').classList.add('on'); E('bSim').innerHTML = PAUSE;
 };
 E('bMe').onclick = () => {
-  if (!navigator.geolocation) return alert('이 브라우저는 위치를 알 수 없어요');
-  stopSim();
-  navigator.geolocation.getCurrentPosition(p => {
+  if (!navigator.geolocation) return toast('이 브라우저는 위치를 알 수 없어요');
+  stopSim(); toast('내 위치를 찾는 중…', 15000);
+  const ok = p => {
     gps = [p.coords.longitude, p.coords.latitude]; hero.pos = gps.slice(); hero.ground = null;
-    follow = true; E('bMe').classList.add('on'); if (dest) findRoute();
-  }, () => alert('위치를 가져오지 못했어요. 위치 권한을 확인해 주세요.'), { enableHighAccuracy: true, timeout: 10000 });
+    follow = true; E('bMe').classList.add('on'); toast('내 위치로 왔어요'); if (dest) findRoute();
+  };
+  const fail = err => toast(err.code === 1 ? '위치 권한이 꺼져 있어요. 주소창 왼쪽 아이콘에서 위치를 허용해 주세요.'
+    : '위치를 찾지 못했어요. Windows 설정 → 개인 정보 → 위치가 켜져 있는지 확인해 주세요.', 6000);
+  // 1번째: GPS로 정확하게 → 안 되면 2번째: 와이파이로 대강(노트북은 GPS가 없어요)
+  navigator.geolocation.getCurrentPosition(ok, err => err.code === 1 ? fail(err)
+    : navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }),
+    { enableHighAccuracy: true, timeout: 8000 });
   if (watchId == null) watchId = navigator.geolocation.watchPosition(p => { gps = [p.coords.longitude, p.coords.latitude]; }, () => { }, { enableHighAccuracy: true });
 };
+
+let toastT = 0;
+function toast(msg, ms = 3000) { const el = E('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
 
 /* ---------------- 둘러보기: 끌기 = 고개 돌리기, 두 손가락/휠 = 가까이·멀리 ---------------- */
 const pads = new Map(); let pinch0 = null;
