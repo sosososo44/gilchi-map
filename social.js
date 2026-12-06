@@ -1,10 +1,13 @@
 /* 친구·설정 (☰ → 친구 / 설정)
    - 내 친구 코드: 처음 열 때 만들어 이 휴대폰에 저장해요 (id = 친구 코드, key = 나만 아는 비밀 값)
    - 친구 목록은 이 휴대폰에 저장하고, 친구가 있을 때만 30초마다 서버(/api/ping)와 접속 상태·위치를 주고받아요
-   - 위치는 ①내가 위치를 허용했고 ②설정에서 "친구에게 내 위치 보이기"가 켜져 있고 ③서로 친구로 추가했을 때만 보여요 */
+   - 위치는 ①내가 위치를 허용했고 ②설정에서 "친구에게 내 위치 보이기"가 켜져 있고 ③서로 친구로 추가했을 때만 보여요
+   - 친구 추가 3가지: ①초대 링크(카톡 등으로 보내기) ②QR(만나서 카메라로 찍기) ③친구 코드 입력
+     · 링크·QR에는 내 초대 값(iv)이 들어 있어서, 친구가 그걸로 추가하면 내 휴대폰이 바로 수락해요
+     · 코드로 추가하면 상대에게 "친구 요청"이 가고, 상대가 수락해야 친구가 돼요 */
 import { CHARS, getChar, thumb, byId } from './chars.js';
 
-const LS = { me: 'gilchi.me', fr: 'gilchi.friends', set: 'gilchi.set' };
+const LS = { me: 'gilchi.me', fr: 'gilchi.friends', set: 'gilchi.set', block: 'gilchi.block', shared: 'gilchi.shared' };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -14,6 +17,7 @@ const rnd = (n, a) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b =>
 export function me() {
   let m = read(LS.me, null);
   if (!m?.id || !m?.key) { m = { id: rnd(8, ABC), key: rnd(32, '0123456789abcdef') }; write(LS.me, m); }
+  if (!m.iv) { m.iv = rnd(8, ABC); write(LS.me, m); }   // 초대 링크용 값
   return m;
 }
 export const getSet = () => ({ share: true, fx: true, name: '', ...read(LS.set, {}) });
@@ -24,14 +28,16 @@ const cleanCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /* ---------- 서버와 주고받기 ---------- */
 const live = new Map();   // 친구 id → { on, name, ch, mutual, lat, lng, exists }
+let reqs = [];            // 받은 친구 요청 [{ id, name, ch }]
+const seenReq = new Set();
 let server = 'unknown';   // 'ok' | 'down' | 'unknown'
 let timer = 0, busy = false;
 async function ping(off = false) {
   const fr = friends();
-  if (!fr.length) { if (!off) { live.clear(); paintAll(); } return; }
   const m = me(), S = getSet(), c = getChar();
   const fix = typeof gps !== 'undefined' && gps && Date.now() - gpsT < 120000 ? gps : null;   // 실제 GPS 위치만 (미리 걷기·둘러보기 제외)
-  const body = { id: m.id, key: m.key, name: S.name || '', ch: c.id, share: !!S.share, friends: fr.map(f => f.id), off };
+  const body = { id: m.id, key: m.key, name: S.name || '', ch: c.id, share: !!S.share, friends: fr.map(f => f.id), off,
+    iv: m.iv, fi: Object.fromEntries(fr.filter(f => f.inv).map(f => [f.id, f.inv])) };
   if (fix && S.share) { body.lng = +fix[0].toFixed(5); body.lat = +fix[1].toFixed(5); }
   if (off) { navigator.sendBeacon?.('/api/ping', JSON.stringify(body)); return; }
   if (busy) return; busy = true;
@@ -41,10 +47,28 @@ async function ping(off = false) {
     const j = await r.json();
     live.clear(); for (const f of j.friends || []) live.set(f.id, f);
     server = 'ok';
+    gotReqs(j.req || []);
   } catch (e) { server = 'down'; live.clear(); }
   finally { busy = false; }
   paintAll();
 }
+function gotReqs(list) {
+  const block = read(LS.block, []), mine = new Set(friends().map(f => f.id));
+  reqs = [];
+  for (const q of list) {
+    if (mine.has(q.id) || block.includes(q.id)) continue;
+    if (q.auto) {   // 내 초대 링크·QR로 들어온 친구: 바로 수락
+      addFriend(q.id, '', '', true, q.name);
+      toastMsg(`${q.name || fmtCode(q.id)}님과 친구가 됐어요!`);
+      continue;
+    }
+    reqs.push(q);
+    if (!seenReq.has(q.id)) { seenReq.add(q.id); toastMsg(`${q.name || fmtCode(q.id)}님이 친구 요청을 보냈어요 (☰ → 친구)`); }
+  }
+}
+/** 친구가 있거나, 내 코드·링크·QR을 남에게 준 적이 있으면 서버와 주고받기 시작 */
+export const wantsServer = () => friends().length > 0 || !!read(LS.shared, false);
+const markShared = () => { if (!read(LS.shared, false)) write(LS.shared, true); start(); };
 export function start() {
   if (timer) return;
   ping();
@@ -64,7 +88,7 @@ function paintMap() {
     const L = live.get(f.id);
     if (!L?.on || L.lat == null) continue;
     shown.add(f.id);
-    const name = f.alias || L.name || fmtCode(f.id), ll = [L.lng, L.lat];
+    const name = f.alias || L.name || f.hint || fmtCode(f.id), ll = [L.lng, L.lat];
     list.push({ id: f.id, name, ll, ch: L.ch });
     if (typeof big === 'undefined' || typeof maplibregl === 'undefined') continue;
     let mk = marks.get(f.id);
@@ -82,6 +106,8 @@ function paintAll() {
   paintMap();
   const n = friends().filter(f => live.get(f.id)?.on).length;
   const b = document.getElementById('mFrOn'); if (b) { b.textContent = n; b.classList.toggle('show', n > 0); }
+  const q = document.getElementById('mFrReq'); if (q) { q.textContent = reqs.length; q.classList.toggle('show', reqs.length > 0); }
+  document.getElementById('bMenu')?.classList.toggle('req', reqs.length > 0);
   if (sheet?.kind === 'friends') renderFriends();
 }
 
@@ -123,6 +149,19 @@ const CSS = `
 #sh .sw { position: relative; width: 48px; height: 28px; flex: none; border-radius: 14px; background: #c4c7cc; border: 0; cursor: pointer; transition: background .2s; }
 #sh .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
 #sh .sw.on { background: #7b5bc4; } #sh .sw.on::after { left: 23px; }
+#sh .ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+#sh .ways button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px 10px; border: 1px solid #e3e6ea; border-radius: 14px; background: #fff; color: #202124; font-size: 13px; font-weight: 700; cursor: pointer; }
+#sh .ways button i { font-style: normal; font-size: 22px; line-height: 1; }
+#sh .ways button.on { border-color: #43b0f2; background: #eef8ff; }
+#sh .reqs { margin-bottom: 12px; padding: 4px 12px; border-radius: 14px; background: #fff7e8; }
+#sh .reqs h4 { margin: 8px 0 2px; font-size: 13px; color: #9a5b00; }
+#sh .reqs .row:first-of-type { border-top: 0; }
+#sh .qr { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border-radius: 14px; background: #f8f9fa; margin-bottom: 12px; text-align: center; font-size: 13px; color: #5f6368; }
+#sh .qr .img { width: 220px; height: 220px; padding: 10px; background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+#sh .qr .img svg { width: 100%; height: 100%; display: block; }
+#sh .inv { text-align: center; padding: 6px 0 4px; }
+#sh .inv .av { width: 96px; height: 96px; margin: 0 auto 10px; }
+#sh .inv p { font-size: 16px; color: #202124; line-height: 1.5; margin: 0 0 16px; }
 .frMark { display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 .frMark img { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 3px solid #22b455; box-shadow: 0 2px 6px rgba(0,0,0,.3); object-fit: contain; }
 .frMark b { margin-top: 2px; padding: 1px 7px; border-radius: 9px; background: #22b455; color: #fff; font: 700 11px system-ui, 'Malgun Gothic', sans-serif; white-space: nowrap; }`;
@@ -134,7 +173,7 @@ function openSheet(kind, title) {
   el.innerHTML = `<div class="bx"><div class="hd"><b>${title}</b><button title="닫기">×</button></div><div class="bd"></div></div>`;
   el.addEventListener('click', e => { if (e.target === el || e.target.closest('.hd button')) closeSheet(); });
   document.body.append(el);
-  sheet = { kind, el, bd: el.querySelector('.bd'), ask: null, adding: false };
+  sheet = { kind, el, bd: el.querySelector('.bd'), ask: null, adding: false, qr: false };
   return sheet;
 }
 export function closeSheet() { sheet?.el.remove(); sheet = null; }
@@ -158,11 +197,11 @@ function renderFriends() {
   const m = me(), fr = friends();
   const rows = fr.map(f => {
     const L = live.get(f.id) || {}, on = !!L.on;
-    const name = f.alias || L.name || fmtCode(f.id);
+    const name = f.alias || L.name || f.hint || fmtCode(f.id);
     const sub = server !== 'ok' ? '상태를 알 수 없어요'
       : L.exists === false ? '없는 친구 코드예요'
+      : !L.mutual ? '요청 보냄 · 상대가 수락하면 친구가 돼요'
       : !on ? '접속 안 함'
-      : !L.mutual ? '접속 중 · 상대도 나를 추가하면 위치가 보여요'
       : L.lat == null ? '접속 중 · 위치 안 보임' : '접속 중' + distTxt(L);
     const del = sheet.ask === f.id
       ? `<div class="ask"><button data-yes="${f.id}" style="background:#e5484d;color:#fff">삭제</button><button data-no="1" style="background:#f1f3f4">취소</button></div>`
@@ -170,24 +209,36 @@ function renderFriends() {
     return `<div class="row"><div class="av"><img src="${thumb(byId(L.ch).id)}" alt=""><i class="dot ${on ? 'on' : 'off'}"></i></div>
       <div class="nm"><b>${esc(name)}</b><small>${esc(sub)}</small></div>${del}</div>`;
   }).join('');
+  const keep = sheet.adding && sheet.bd.querySelector('form.add') ? [...new FormData(sheet.bd.querySelector('form.add'))] : null;   // 30초마다 새로 그려도 입력한 글자는 남기기
+  const foc = document.activeElement?.name;
+  const rq = reqs.map(q => `<div class="row"><div class="av"><img src="${thumb(byId(q.ch).id)}" alt=""></div>
+      <div class="nm"><b>${esc(q.name || fmtCode(q.id))}</b><small>${esc(fmtCode(q.id))}</small></div>
+      <div class="ask"><button data-acc="${q.id}" style="background:#22b455;color:#fff">수락</button><button data-rej="${q.id}" style="background:#f1f3f4">거절</button></div></div>`).join('');
   sheet.bd.innerHTML = `
     <div class="code"><div><small>내 친구 코드</small><strong>${fmtCode(m.id)}</strong></div><button data-copy="1">복사</button></div>
-    ${server === 'down' ? '<div class="warn">친구 서버에 연결하지 못했어요. 접속 상태와 위치는 서버가 준비되면 보여요.</div>' : ''}
-    <div class="legend"><span><i class="dot on"></i>접속 중</span><span><i class="dot off"></i>접속 안 함</span></div>
-    ${rows || '<div class="empty">아직 친구가 없어요.<br>친구의 코드를 받아 추가해 보세요.</div>'}
+    <div class="ways"><button data-link="1"><i>🔗</i>초대 링크</button><button data-qr="1" class="${sheet.qr ? 'on' : ''}"><i>▦</i>QR 보여주기</button><button data-addopen="1" class="${sheet.adding ? 'on' : ''}"><i>⌨</i>코드 입력</button></div>
+    ${sheet.qr ? `<div class="qr"><div class="img">${qrSvg || '<div style="padding-top:90px">만드는 중…</div>'}</div>친구가 휴대폰 카메라로 비추면 바로 친구가 돼요${getSet().name ? '' : '<br><small>설정에서 내 이름을 정하면 친구에게 이름이 보여요</small>'}</div>` : ''}
     ${sheet.adding ? `<form class="add"><input type="text" name="code" placeholder="친구 코드 (예: ABCD-2345)" maxlength="12" autocomplete="off" required>
       <input type="text" name="alias" placeholder="부를 이름 (선택)" maxlength="16" autocomplete="off">
-      <div style="display:flex;gap:8px"><button type="button" class="btn" data-cancel="1" style="background:#f1f3f4;color:#3c4043;margin:0">취소</button><button class="btn" style="flex:1;margin:0">추가</button></div></form>`
-      : '<button class="btn" data-addopen="1" style="width:100%;height:46px;margin-top:12px;border-radius:12px;font-size:15px">+ 친구 추가</button>'}
-    <div class="note">서로 친구로 추가해야 위치가 보여요. 내 위치는 설정에서 끌 수 있어요.</div>`;
-  if (sheet.adding) sheet.bd.querySelector('input[name=code]')?.focus();
+      <div style="display:flex;gap:8px"><button type="button" class="btn" data-cancel="1" style="background:#f1f3f4;color:#3c4043;margin:0">취소</button><button class="btn" style="flex:1;margin:0">요청 보내기</button></div></form>` : ''}
+    ${rq ? `<div class="reqs"><h4>받은 친구 요청</h4>${rq}</div>` : ''}
+    ${server === 'down' ? '<div class="warn">친구 서버에 연결하지 못했어요. 접속 상태와 위치는 서버가 준비되면 보여요.</div>' : ''}
+    <div class="legend"><span><i class="dot on"></i>접속 중</span><span><i class="dot off"></i>접속 안 함</span></div>
+    ${rows || '<div class="empty">아직 친구가 없어요.<br>초대 링크를 보내거나 QR을 보여 주세요.</div>'}
+    <div class="note">초대 링크·QR로 들어온 친구는 바로 친구가 되고, 코드로 추가하면 상대가 수락해야 해요. 내 위치는 서로 친구일 때만 보이고, 설정에서 끌 수 있어요.</div>`;
+  if (keep) { const f = sheet.bd.querySelector('form.add'); for (const [k, v] of keep) if (f?.[k]) f[k].value = v; if (foc && f?.[foc]) f[foc].focus(); }
+  if (sheet.adding && !sheet.typed) { sheet.typed = true; sheet.bd.querySelector('input[name=code]')?.focus(); }
 }
 function onFriendClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.copy) { const c = fmtCode(me().id); navigator.clipboard?.writeText(c).then(() => toastMsg('친구 코드를 복사했어요: ' + c), () => toastMsg('친구 코드: ' + c)); return; }
-  if (d.addopen) { sheet.adding = true; renderFriends(); return; }
+  if (d.copy) { const c = fmtCode(me().id); markShared(); navigator.clipboard?.writeText(c).then(() => toastMsg('친구 코드를 복사했어요: ' + c), () => toastMsg('친구 코드: ' + c)); return; }
+  if (d.link) { shareInvite(); return; }
+  if (d.qr) { sheet.qr = !sheet.qr; sheet.adding = false; if (sheet.qr) { markShared(); makeQr(); } renderFriends(); return; }
+  if (d.addopen) { sheet.adding = !sheet.adding; sheet.qr = false; sheet.typed = false; renderFriends(); return; }
   if (d.cancel) { sheet.adding = false; renderFriends(); return; }
+  if (d.acc) { const q = reqs.find(x => x.id === d.acc); addFriend(d.acc, '', '', false, q?.name || ''); reqs = reqs.filter(x => x.id !== d.acc); paintAll(); toastMsg('친구가 됐어요!'); return; }
+  if (d.rej) { write(LS.block, [...read(LS.block, []), d.rej].slice(-200)); reqs = reqs.filter(x => x.id !== d.rej); paintAll(); toastMsg('요청을 거절했어요'); return; }
   if (d.del) { sheet.ask = d.del; renderFriends(); return; }
   if (d.no) { sheet.ask = null; renderFriends(); return; }
   if (d.yes) { removeFriend(d.yes); sheet.ask = null; renderFriends(); return; }
@@ -203,18 +254,71 @@ function onAdd(e) {
   const f = new FormData(e.target);
   const r = addFriend(f.get('code'), f.get('alias'));
   if (r !== true) return toastMsg(r);
-  sheet.adding = false; renderFriends(); toastMsg('친구를 추가했어요');
+  sheet.adding = false; renderFriends(); toastMsg('친구 요청을 보냈어요. 상대가 수락하면 친구가 돼요');
+}
+
+/* ---------- 초대 링크·QR ---------- */
+export function inviteUrl() {
+  const m = me(), n = getSet().name;
+  return `${location.origin}/clean3d?f=${m.id}&i=${m.iv}${n ? '&n=' + encodeURIComponent(n) : ''}`;
+}
+async function shareInvite() {
+  markShared();
+  const url = inviteUrl(), n = getSet().name;
+  const text = `${n ? n + '님이' : '친구가'} 길칮에서 친구 초대를 보냈어요! 링크를 누르면 바로 친구가 돼요`;
+  try { if (navigator.share) { await navigator.share({ title: '길칮 친구 초대', text, url }); return; } }
+  catch (e) { if (e?.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + '\n' + url); toastMsg('초대 링크를 복사했어요. 카톡에 붙여 넣어 보내 주세요'); }
+  catch { prompt('이 링크를 복사해서 보내 주세요', url); }
+}
+let qrSvg = '', qrFor = '';
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve();
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+}
+async function makeQr() {
+  const url = inviteUrl(); if (qrFor === url && qrSvg) return;
+  try {
+    await loadQrLib();
+    const q = window.qrcode(0, 'M'); q.addData(url); q.make();
+    qrSvg = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); qrFor = url;
+  } catch { qrSvg = '<div style="padding-top:80px">QR을 못 만들었어요.<br>인터넷 연결을 확인해 주세요</div>'; }
+  if (sheet?.kind === 'friends') renderFriends();
+}
+/** 초대 링크로 들어왔을 때 (clean3d?f=코드&i=초대값&n=이름) */
+export function handleInvite(p) {
+  const id = cleanCode(p.get('f') || ''), inv = cleanCode(p.get('i') || ''), name = String(p.get('n') || '').slice(0, 12);
+  if (!/^[A-Z0-9]{8}$/.test(id)) return;
+  if (id === me().id) { toastMsg('내 초대 링크예요. 친구에게 보내 주세요'); return; }
+  const fr = friends(), had = fr.find(f => f.id === id);
+  if (had) { if (inv && had.inv !== inv) { had.inv = inv; write(LS.fr, fr); start(); ping(); } toastMsg(`${had.alias || name || fmtCode(id)}님과 이미 친구예요`); return; }
+  openSheet('invite', '친구 초대');
+  sheet.bd.innerHTML = `<div class="inv"><div class="av"><img src="${thumb(getChar().id)}" alt="" style="opacity:.9"></div>
+    <p><b>${esc(name || fmtCode(id))}</b>님이<br>길칮 친구 초대를 보냈어요!</p>
+    <button class="btn" data-yes="1" style="width:100%;height:48px;margin:0 0 8px;border-radius:12px;font-size:16px">친구 되기</button>
+    <button class="btn" data-no="1" style="width:100%;height:42px;margin:0;border-radius:12px;background:#f1f3f4;color:#3c4043">나중에</button>
+    <div class="note">친구가 되면 서로 접속 중인지 보이고, 둘 다 허락하면 지도에서 위치도 보여요.</div></div>`;
+  sheet.bd.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.yes) {
+      const r = addFriend(id, '', inv, false, name);
+      closeSheet(); toastMsg(r === true ? `${name || fmtCode(id)}님과 친구가 됐어요!` : r);
+    } else closeSheet();
+  });
 }
 /** 친구 추가 (나중에 QR·링크·근처 친구 등 다른 방법을 붙여도 이 함수만 부르면 돼요). 성공하면 true, 아니면 이유 */
-export function addFriend(code, alias = '') {
+export function addFriend(code, alias = '', inv = '', quiet = false, hint = '') {
   const id = cleanCode(code);
   if (!/^[A-Z0-9]{8}$/.test(id)) return '친구 코드는 8글자예요';
   if (id === me().id) return '내 코드는 추가할 수 없어요';
   const fr = friends();
   if (fr.some(f => f.id === id)) return '이미 친구예요';
   if (fr.length >= 100) return '친구는 100명까지 추가할 수 있어요';
-  fr.push({ id, alias: String(alias || '').trim().slice(0, 16), t: Date.now() }); write(LS.fr, fr);
-  start(); ping();
+  const f = { id, alias: String(alias || '').trim().slice(0, 16), t: Date.now() };
+  if (hint) f.hint = String(hint).slice(0, 12);   // 상대가 정한 이름 (서로 친구가 되기 전에 보여 줄 이름)
+  if (/^[A-Z0-9]{8}$/.test(inv)) f.inv = inv;
+  fr.push(f); write(LS.fr, fr);
+  start(); if (!quiet) ping(); else setTimeout(ping, 500);
   return true;
 }
 export function removeFriend(id) {
@@ -244,4 +348,14 @@ export function openSettings() {
   });
   const nm = sheet.bd.querySelector('#setName');
   nm.addEventListener('change', () => { setSet('name', nm.value.trim().slice(0, 12)); ping(); toastMsg('이름을 저장했어요'); });
+}
+
+/* ---------- 앱 설치 안내 (설치 창을 바로 띄울 수 없는 브라우저) ---------- */
+export function openInstallHelp(ios) {
+  openSheet('install', '휴대폰에 길칮 설치하기');
+  const step = (n, t) => `<div class="opt"><div><b>${n}. ${t}</b></div></div>`;
+  sheet.bd.innerHTML = (ios
+    ? step(1, 'Safari 아래쪽의 공유 버튼(네모에 위쪽 화살표)을 눌러요') + step(2, '아래로 내려서 <u>홈 화면에 추가</u>를 눌러요') + step(3, '오른쪽 위 <u>추가</u>를 누르면 끝!')
+    : step(1, '브라우저 오른쪽 위(또는 아래) 메뉴 ⋮ 를 눌러요') + step(2, '<u>앱 설치</u> 또는 <u>홈 화면에 추가</u>를 눌러요') + step(3, '<u>설치</u>를 누르면 끝!'))
+    + `<div class="note">설치해도 열 때마다 최신 버전을 받아요. 따로 업데이트할 필요가 없어요.${ios ? '<br>Safari가 아닌 앱(카카오톡 등)에서 열었다면 Safari로 열어 주세요.' : ''}</div>`;
 }

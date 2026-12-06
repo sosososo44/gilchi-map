@@ -158,11 +158,16 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   #menu { position: absolute; right: 58px; top: 0; display: none; flex-direction: column; min-width: 132px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.28); }
   #menu.show { display: flex; }
   #ui #menu button { width: auto; height: 42px; border-radius: 10px; box-shadow: none; display: flex; align-items: center; gap: 10px; padding: 0 12px;
-    font: 700 15px system-ui, 'Malgun Gothic', sans-serif; color: #202124; }
+    font: 700 15px system-ui, 'Malgun Gothic', sans-serif; color: #202124; white-space: nowrap; }
   #ui #menu button:hover { background: #f1f3f4; }
   #ui #menu button svg { width: 22px; height: 22px; color: #7b5bc4; }
   #mFrOn { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #22b455; color: #fff; font: 800 11px/18px system-ui; font-style: normal; display: none; }
   #mFrOn.show { display: inline-block; }
+  #mFrReq { min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: #ff8a00; color: #fff; font: 800 11px/18px system-ui; font-style: normal; display: none; }
+  #mFrReq.show { display: inline-block; } #mFrOn:not(.show) + #mFrReq { margin-left: auto; }
+  #bMenu { position: relative; }
+  #bMenu.req::after { content: ''; position: absolute; right: 6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: #ff8a00; box-shadow: 0 0 0 2px #fff; }
+  #mInst[hidden] { display: none; }
   #ui button.wait svg { animation: spin 1.2s linear infinite; }
   #ui button:disabled { opacity: .45; }
   #street { position: absolute; z-index: 3; right: 16px; bottom: calc(20px + var(--sb)); max-width: 55%; text-align: right; color: #fff;
@@ -226,8 +231,9 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <div id="ui">
   <button id="bMenu" title="메뉴"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
   <div id="menu"><button id="mChar"><svg viewBox="0 0 24 24"><path d="M12 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 11c4.4 0 8 2.2 8 5v3H4v-3c0-2.8 3.6-5 8-5z"/></svg>캐릭터</button>
-    <button id="mFriends"><svg viewBox="0 0 24 24"><path d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 10c4 0 7 2 7 4.5V21H2v-2.5C2 16 5 14 9 14zm7.5-9.5a3.5 3.5 0 0 1 0 7c-.6 0-1.1-.1-1.6-.4a6 6 0 0 0 0-6.2c.5-.3 1-.4 1.6-.4zM18 14.3c2.4.6 4 2.1 4 4.2V21h-4v-2.5c0-1.6-.7-3-2-4.1.7-.1 1.3-.1 2-.1z"/></svg>친구<i id="mFrOn"></i></button>
-    <button id="mSet"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>설정</button></div>
+    <button id="mFriends"><svg viewBox="0 0 24 24"><path d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 10c4 0 7 2 7 4.5V21H2v-2.5C2 16 5 14 9 14zm7.5-9.5a3.5 3.5 0 0 1 0 7c-.6 0-1.1-.1-1.6-.4a6 6 0 0 0 0-6.2c.5-.3 1-.4 1.6-.4zM18 14.3c2.4.6 4 2.1 4 4.2V21h-4v-2.5c0-1.6-.7-3-2-4.1.7-.1 1.3-.1 2-.1z"/></svg>친구<i id="mFrOn"></i><i id="mFrReq" title="받은 친구 요청"></i></button>
+    <button id="mSet"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>설정</button>
+    <button id="mInst"><svg viewBox="0 0 24 24"><path d="M7 1h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 3v14h10V4zm5 3v5.2l2-2 1.4 1.4L12 15l-3.4-3.4L10 10.2l2 2V7z"/></svg>앱 설치</button></div>
   <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
   <button id="bMini" class="on only3d" title="작은 지도 보이기/숨기기"><svg viewBox="0 0 24 24"><path d="m15 5-6-2-6 2.2v15.3l6-2.2 6 2 6-2.2V2.8L15 5zm-1 13.6-4-1.4V5.4l4 1.4v11.8zM5 6.6l3-1.1v11.8l-3 1.1V6.6zm14 10.8-3 1.1V6.7l3-1.1v11.8z"/></svg></button>
   <button id="bLines" class="lab only2d" title="지하철 노선도">노선<br>도</button>
@@ -967,7 +973,33 @@ $('mChar').onclick = () => {
 const social = () => import('./social.js');
 $('mFriends').onclick = () => { $('menu').classList.remove('show'); social().then(m => m.openFriends()).catch(err => { console.error(err); toast('친구 화면을 못 열었어요'); }); };
 $('mSet').onclick = () => { $('menu').classList.remove('show'); social().then(m => m.openSettings()).catch(err => { console.error(err); toast('설정 화면을 못 열었어요'); }); };
-try { if (JSON.parse(localStorage.getItem('gilchi.friends') || '[]').length) setTimeout(() => social().then(m => m.start()), 1500); } catch { }
+// 친구가 있거나 내 코드·링크를 준 적이 있으면 서버와 주고받기 (친구 요청도 받아요)
+try { if (JSON.parse(localStorage.getItem('gilchi.friends') || '[]').length || localStorage.getItem('gilchi.shared')) setTimeout(() => social().then(m => m.start()), 1500); } catch { }
+// 초대 링크로 들어옴: clean3d?f=친구코드&i=초대값&n=이름
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('f')) {
+    history.replaceState(history.state, '', location.pathname);   // 주소창에서 초대 값 지우기 (새로 고침해도 다시 안 뜨게)
+    setTimeout(() => social().then(m => m.handleInvite(q)).catch(err => console.error(err)), 600);
+  }
+}
+/* 휴대폰 앱으로 설치 (홈 화면에 추가). 웹앱이라 설치 후에도 열 때마다 최신 버전을 받아요 */
+let installEv = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+if (standalone()) $('mInst').hidden = true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; });
+addEventListener('appinstalled', () => { $('mInst').hidden = true; installEv = null; toast('설치했어요! 홈 화면에서 길칮을 찾아보세요'); });
+$('mInst').onclick = async () => {
+  $('menu').classList.remove('show');
+  const ua = navigator.userAgent;
+  if (/KAKAOTALK/i.test(ua)) {   // 카톡 안의 브라우저에서는 설치가 안 돼서 휴대폰 기본 브라우저로 다시 열기
+    toast('카카오톡에서는 설치가 안 돼서 브라우저로 열게요');
+    setTimeout(() => { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + '/clean3d'); }, 800);
+    return;
+  }
+  if (installEv) { installEv.prompt(); const r = await installEv.userChoice.catch(() => null); installEv = null; if (r?.outcome !== 'accepted') toast('나중에 ☰ → 앱 설치에서 다시 할 수 있어요'); return; }
+  social().then(m => m.openInstallHelp(/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)));
+};
 
 window.__app = { enter3d, enter2d, setDest, setStart, pick, get route() { return route; }, get mode() { return mode; }, big, get map() { return map; } };   // 시험용
 if (at) requestAnimationFrame(enter3d);   // ?at=위도,경도 로 열면 바로 3D
