@@ -62,13 +62,19 @@ function gotReqs(list) {
       toastMsg(`${q.name || fmtCode(q.id)}님과 친구가 됐어요!`);
       continue;
     }
-    reqs.push(q);
+    reqs.push(q); if (!timer) setTimeout(start, 0);
     if (!seenReq.has(q.id)) { seenReq.add(q.id); toastMsg(`${q.name || fmtCode(q.id)}님이 친구 요청을 보냈어요 (☰ → 친구)`); }
   }
 }
 /** 친구가 있거나, 내 코드·링크·QR을 남에게 준 적이 있으면 서버와 주고받기 시작 */
 export const wantsServer = () => friends().length > 0 || !!read(LS.shared, false);
 const markShared = () => { if (!read(LS.shared, false)) write(LS.shared, true); start(); };
+/** 앱을 열 때: 친구가 있거나 코드를 준 적 있으면 계속 주고받고, 아니면 받은 요청만 한 번 확인 (다시 앱으로 돌아올 때도) */
+export function boot() {
+  if (wantsServer()) return start();
+  me(); ping();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !timer) ping(); });
+}
 export function start() {
   if (timer) return;
   ping();
