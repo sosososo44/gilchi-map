@@ -140,6 +140,12 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
     color: #3c4043; padding: 0; cursor: pointer; display: grid; place-items: center; }
   #ui button svg { width: 24px; height: 24px; fill: currentColor; }
   #ui button.on { color: #1a73e8; }
+  #menu { position: absolute; right: 58px; top: 0; display: none; flex-direction: column; min-width: 132px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.28); }
+  #menu.show { display: flex; }
+  #ui #menu button { width: auto; height: 42px; border-radius: 10px; box-shadow: none; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    font: 700 15px system-ui, 'Malgun Gothic', sans-serif; color: #202124; }
+  #ui #menu button:hover { background: #f1f3f4; }
+  #ui #menu button svg { width: 22px; height: 22px; color: #7b5bc4; }
   #ui button.wait svg { animation: spin 1.2s linear infinite; }
   #ui button:disabled { opacity: .45; }
   #street { position: absolute; z-index: 3; right: 16px; bottom: calc(20px + var(--sb)); max-width: 55%; text-align: right; color: #fff;
@@ -201,6 +207,8 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <div id="eta"></div>
 <div id="radar"><div id="me"></div><div id="north">N</div></div>
 <div id="ui">
+  <button id="bMenu" title="메뉴"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
+  <div id="menu"><button id="mChar"><svg viewBox="0 0 24 24"><path d="M12 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 11c4.4 0 8 2.2 8 5v3H4v-3c0-2.8 3.6-5 8-5z"/></svg>캐릭터</button></div>
   <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
   <button id="bMini" class="on only3d" title="작은 지도 보이기/숨기기"><svg viewBox="0 0 24 24"><path d="m15 5-6-2-6 2.2v15.3l6-2.2 6 2 6-2.2V2.8L15 5zm-1 13.6-4-1.4V5.4l4 1.4v11.8zM5 6.6l3-1.1v11.8l-3 1.1V6.6zm14 10.8-3 1.1V6.7l3-1.1v11.8z"/></svg></button>
   <button id="bLines" class="lab only2d" title="지하철 노선도">노선<br>도</button>
@@ -926,6 +934,14 @@ addEventListener('keydown', e => { if (mode === '3d' && KEY[e.code] && document.
 addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('resize', setFov);
+
+// ☰ 메뉴 → 캐릭터 꾸미기 (꾸미기 화면은 누를 때만 불러와요)
+$('bMenu').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('show'); };
+addEventListener('click', e => { if (!e.target.closest('#menu')) $('menu').classList.remove('show'); });
+$('mChar').onclick = () => {
+  $('menu').classList.remove('show');
+  import('./chared.js').then(m => m.openEditor()).catch(err => { console.error(err); toast('캐릭터 화면을 못 열었어요'); });
+};
 
 window.__app = { enter3d, enter2d, setDest, setStart, pick, get route() { return route; }, get mode() { return mode; }, big, get map() { return map; } };   // 시험용
 if (at) requestAnimationFrame(enter3d);   // ?at=위도,경도 로 열면 바로 3D

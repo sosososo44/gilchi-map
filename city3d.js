@@ -108,7 +108,7 @@ function makeTex([c, wM, hM]) {
 function litTex(tileW, tileH, wins, rate, N = 8, F = 6) {
   const S = 8, c = document.createElement('canvas'); c.width = Math.round(tileW * N * S); c.height = Math.round(tileH * F * S);
   const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-  const warm = ['#ffd48a', '#ffe2a8', '#fff0cc', '#ffcf7a', '#ffe9b8', '#d9e8ff'];   // 대부분 따뜻한 전등색, 가끔 흰 형광등
+  const warm = ['#ffb35c', '#ffc070', '#ffa84e', '#ffcb85', '#f5a55a', '#ffd49a'];   // 따뜻한 주황빛 전등색 (은은하게)
   for (let i = 0; i < N; i++) for (let j = 0; j < F; j++) for (const [x, y, w, h] of wins) {
     if (Math.random() > rate) continue;
     g.fillStyle = warm[Math.floor(Math.random() * warm.length)];
@@ -977,31 +977,33 @@ function buildCity() {
 }
 let cityInfo = null;
 
-/* ---- 나: Blender로 정리한 사람 모델 (키 1.7m) ---- */
-let me = null, mixer = null, walk = null, idle = null, moving = false, mats = [];
-// 실사풍 사람: Grab3D "Man in T-Shirt and Jeans" (CC0), blender/prep_real_person.py로 1 = 1m·키 1.65m·발 = 0m로 정리
-new GLTFLoader().load('models/person_real.glb', g => {
-    const model = g.scene;
-    model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; mats.push(o.material); } });
-    me = new THREE.Group(); me.add(model);
+/* ---- 나: 꾸밀 수 있는 캐릭터 (avatar.js, ☰ → 캐릭터에서 바꿔요) ---- */
+let me = null, mixer = null, walk = null, idle = null, moving = false, mats = [], meAv = null, meGen = 0;
+async function loadMe() {
+  const gen = ++meGen;
+  try {
+    const A = await import('./avatar.js');
+    const look = A.getLook(), av = await A.makeAvatar(look);
+    if (gen !== meGen) { av.dispose(); return; }
+    const model = av.root, s = av.scaleFor(look, M.person);
+    model.scale.setScalar(s);
+    const grp = new THREE.Group(); grp.add(model);
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.35, 24), new THREE.MeshBasicMaterial({ color: 0x1b1b2f, transparent: true, opacity: 0.28, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; me.add(shadow);
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; grp.add(shadow);
+    const mx = new THREE.AnimationMixer(model);
+    const w = mx.clipAction(A.clip(av.clips, 'Walk') || av.clips[0]), id = A.clip(av.clips, 'Idle') ? mx.clipAction(A.clip(av.clips, 'Idle')) : null;
+    (id || w).play();
+    // 발바닥을 땅(0m)에 붙이기: 서 있는 자세에서 몸 아래 끝을 재요
+    mx.update(0); model.updateMatrixWorld(true);
+    const low = new THREE.Box3().setFromObject(av.parts.Body, true).min.y;
+    if (isFinite(low)) model.position.y = -low;
+    if (me) { scene.remove(me); me.traverse(o => { if (o.isMesh && o.geometry.type === 'CircleGeometry') { o.geometry.dispose(); o.material.dispose(); } }); meAv?.dispose(); }
+    me = grp; meAv = av; mixer = mx; walk = w; idle = id; moving = false; mats = av.mats;
     scene.add(me);
-    mixer = new THREE.AnimationMixer(model);
-    const clip = n => g.animations.find(a => a.name === n || a.name.endsWith('|' + n));
-    walk = mixer.clipAction(clip('Walk') || g.animations[0]);
-    idle = clip('Idle') ? mixer.clipAction(clip('Idle')) : null;
-    (idle || walk).play();
-    if (!idle) { walk.paused = true; walk.time = walk.getClip().duration * 0.25; }
-    // 받은 걷기 동작은 몸 전체가 약 1.3m 떠 있게 만들어져 있어요 → 걷는 자세에서 발바닥을 재서 땅(0m)에 붙임
-    let low = Infinity, high = -Infinity;
-    for (let k = 0; k < 8; k++) {   // 걸음 한 바퀴 중 8군데에서 가장 낮은 발·가장 높은 머리
-      walk.time = walk.getClip().duration * k / 8; mixer.update(0); model.updateMatrixWorld(true);
-      const b = new THREE.Box3().setFromObject(model, true); low = Math.min(low, b.min.y); high = Math.max(high, b.max.y);
-    }
-    if (isFinite(low) && high > low) { const s = M.person / (high - low); model.scale.multiplyScalar(s); model.position.y = -low * s; }
-    walk.time = walk.getClip().duration * 0.25; mixer.update(0);
-}, undefined, err => { console.error('사람 모델을 못 불러왔어요', err); document.body.classList.remove('model3d'); });
+  } catch (err) { console.error('캐릭터를 못 불러왔어요', err); document.body.classList.remove('model3d'); }
+}
+loadMe();
+addEventListener('charchange', loadMe);
 
 /* ---- 날씨·시간 → 해(방향·세기·색), 하늘빛, 안개, 밝기 (페이지의 wx를 읽어요) ---- */
 let wxV = -1;
@@ -1029,7 +1031,7 @@ function applyWx3D() {
   renderer.r.toneMappingExposure = expo;
   scene.fog.color.set(fogC); scene.fog.near = fogN; scene.fog.far = M.radius * fogF;
   // 창문 불: 밤엔 켜고, 해 질 녘엔 조금, 낮엔 끄기
-  const glow = wx.night ? 0.9 : wx.dusk > 0.5 ? (wx.dusk - 0.5) * 1.2 : 0;
+  const glow = wx.night ? 0.55 : wx.dusk > 0.5 ? (wx.dusk - 0.5) * 1.2 : 0;
   if (MAT) for (const k of ['brick', 'office', 'glass', 'apt']) MAT[k].m.emissiveIntensity = glow;
   scene.environmentIntensity = wx.night ? 0.3 : wx.kind === 'clear' || wx.kind === 'partly' ? 0.5 : 0.35;
 }

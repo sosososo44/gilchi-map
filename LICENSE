@@ -28,6 +28,9 @@ Third-party data and assets (not covered by the MIT License above)
   (ODbL) 1.0. https://www.openstreetmap.org/copyright
 - textures/: photos from Poly Haven (https://polyhaven.com), CC0.
 - models/: 3D person models from CC0 sources (Quaternius, Grab3D).
+  models/char_m.glb, char_f.glb are built from Quaternius "Universal Base
+  Characters" and "Universal Animation Library" (CC0, https://quaternius.com);
+  the clothes were made from the base body mesh with a Blender script.
 - Map tiles, routing, search, transit and weather data are provided at runtime
   by their own services (OpenFreeMap/OpenMapTiles, OSRM, Nominatim, Photon,
   Kakao, Transitous, Open-Meteo) under their own terms.
