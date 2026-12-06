@@ -62,6 +62,8 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   #bRv svg { width: 20px; height: 20px; fill: currentColor; display: block; margin: 0 auto 2px; }
 
   /* ---------- 로드뷰: 갈림길의 실제 사진 (카카오) ---------- */
+  #toast { position: absolute; left: 50%; bottom: calc(150px + var(--sb)); transform: translateX(-50%); z-index: 6; max-width: 88vw; padding: 10px 16px; border-radius: 20px; background: rgba(32,33,36,.88); color: #fff; font-size: 14px; line-height: 1.4; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
   #rvBox { position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 58%; background: #000; display: none;
     border-radius: 16px 16px 0 0; overflow: hidden; box-shadow: 0 -4px 16px rgba(0,0,0,.35); }
   #rvBox.show { display: block; }
@@ -77,7 +79,10 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 
   /* ---------- 작은 지도: 왼쪽 아래 둥근 네모 ---------- */
   #radar { position: absolute; z-index: 3; left: 14px; bottom: calc(16px + var(--sb)); width: 168px; height: 112px; border-radius: 10px;
-    overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #e8e4dc; pointer-events: none; opacity: .93; }
+    overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #e8e4dc; opacity: .93; cursor: grab; touch-action: none; }
+  #radar.drag { cursor: grabbing; opacity: .8; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+  #radar.hide { display: none; }
+  #mini { pointer-events: none; }
   #mini { position: absolute; inset: -60px; }
   #me { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; border-left: 6px solid transparent; border-right: 6px solid transparent;
     border-bottom: 14px solid #fff; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); transform-origin: 50% 66%; margin: -9px 0 0 -6px; }
@@ -110,9 +115,10 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <div id="radar"><div id="mini"></div><div id="me"></div><div id="north">N</div></div>
 <div id="ui">
   <button id="bMe" title="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
+  <button id="bMini" class="on" title="작은 지도 보이기/숨기기"><svg viewBox="0 0 24 24"><path d="m15 5-6-2-6 2.2v15.3l6-2.2 6 2 6-2.2V2.8L15 5zm-1 13.6-4-1.4V5.4l4 1.4v11.8zM5 6.6l3-1.1v11.8l-3 1.1V6.6zm14 10.8-3 1.1V6.7l3-1.1v11.8z"/></svg></button>
   <button id="bSim" disabled title="미리 걷기"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
 </div>
-<div id="street"></div>
+<div id="street"></div><div id="toast"></div>
 <div id="rvBox"><div id="rv"></div><div id="rvMsg">로드뷰 불러오는 중…</div>
   <div id="rvHead"><div id="rvArrow"></div><div id="rvTitle"></div><button id="rvClose" title="닫기">×</button></div></div>
 <script src="textures/real.js"></script>
@@ -568,15 +574,45 @@ $('bSim').onclick = () => {
   $('bSim').classList.add('on'); $('bSim').innerHTML = PAUSE;
 };
 $('bMe').onclick = () => {
-  if (!navigator.geolocation) return alert('이 브라우저는 위치를 알 수 없어요');
-  stopSim();
-  navigator.geolocation.getCurrentPosition(p => {
+  if (!navigator.geolocation) return toast('이 브라우저는 위치를 알 수 없어요');
+  stopSim(); toast('내 위치를 찾는 중…', 15000);
+  const ok = p => {
     gps = [p.coords.longitude, p.coords.latitude]; hero.pos = gps.slice(); blds = []; bldAt = null;
-    follow = true; $('bMe').classList.add('on');
+    follow = true; $('bMe').classList.add('on'); toast('내 위치로 왔어요');
     if (dest) findRoute();
-  }, () => alert('위치를 가져오지 못했어요. 위치 권한을 확인해 주세요.'), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  const fail = err => toast(err.code === 1 ? '위치 권한이 꺼져 있어요. 주소창 왼쪽 아이콘에서 위치를 허용해 주세요.'
+    : '위치를 찾지 못했어요. 휴대폰·컴퓨터의 위치 기능이 켜져 있는지 확인해 주세요.', 6000);
+  // 1번째: GPS로 정확하게 → 안 되면 2번째: 와이파이로 대강
+  navigator.geolocation.getCurrentPosition(ok, err => err.code === 1 ? fail(err)
+    : navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }),
+    { enableHighAccuracy: true, timeout: 8000 });
   if (watchId == null) watchId = navigator.geolocation.watchPosition(p => { gps = [p.coords.longitude, p.coords.latitude]; }, () => { }, { enableHighAccuracy: true });
 };
+
+let toastT = 0;
+function toast(msg, ms = 3000) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
+
+/* ---------------- 작은 지도: 끌어서 옮기기, 버튼으로 숨기기/보이기 (위치·상태는 기억해요) ---------------- */
+(() => {
+  const r = $('radar'), save = () => localStorage.setItem('gilchiMini', JSON.stringify({ x: r.offsetLeft, y: r.offsetTop, hide: r.classList.contains('hide') }));
+  const place = (x, y) => {   // 화면 밖으로 못 나가게
+    x = Math.max(4, Math.min(innerWidth - r.offsetWidth - 4, x)); y = Math.max(4, Math.min(innerHeight - r.offsetHeight - 4, y));
+    r.style.left = x + 'px'; r.style.top = y + 'px'; r.style.bottom = 'auto';
+  };
+  try { const s = JSON.parse(localStorage.getItem('gilchiMini') || 'null'); if (s) { if (s.hide) r.classList.add('hide'); else requestAnimationFrame(() => place(s.x, s.y)); $('bMini').classList.toggle('on', !s.hide); } } catch { }
+  let d = null;
+  r.addEventListener('pointerdown', e => { d = { id: e.pointerId, dx: e.clientX - r.offsetLeft, dy: e.clientY - r.offsetTop }; r.setPointerCapture(e.pointerId); r.classList.add('drag'); e.stopPropagation(); });
+  r.addEventListener('pointermove', e => { if (d && e.pointerId === d.id) place(e.clientX - d.dx, e.clientY - d.dy); });
+  const end = e => { if (d && e.pointerId === d.id) { d = null; r.classList.remove('drag'); save(); } };
+  r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);
+  $('bMini').onclick = () => {
+    const hide = !r.classList.contains('hide'); r.classList.toggle('hide', hide); $('bMini').classList.toggle('on', !hide);
+    if (!hide) { mini.resize(); if (r.style.top) place(r.offsetLeft, r.offsetTop); }
+    save();
+  };
+  addEventListener('resize', () => { if (r.style.top && !r.classList.contains('hide')) place(r.offsetLeft, r.offsetTop); });
+})();
 
 /* ---------------- 둘러보기: 끌기=고개 돌리기, 두 손가락/휠=가까이·멀리 ---------------- */
 const pads = new Map(); let pinch0 = null;
@@ -611,7 +647,7 @@ requestAnimationFrame(tick);
 <!-- ============ 건물과 나를 실제 미터로 직접 그리기 (three.js) ============
      지도와 똑같은 카메라 행렬을 써서, 1 = 1m 인 3D 세상에 건물 벽·창문·유리와 사람(Blender로 정리한 모델)을 세워요.
      지도 프로그램의 무늬는 화면 픽셀 기준이라 크기가 들쭉날쭉해서 → 건물은 여기서 직접 그려요. -->
-<script src="models/avatar.js"></script>
+
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
@@ -622,13 +658,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /* ---- 실제 크기 (단위: 미터) ---- */
 const M = {
-  person: 1.70,                 // 내 키
+  person: 1.72,                 // 내 키 (걷는 자세에서 발끝~머리)
   villaFloor: 3.0, villaBay: 3.0, villaWin: [1.4, 1.3, 0.9],    // 빌라: 층 높이, 창 간격, 창 [가로, 세로, 바닥에서 창턱까지]
   brickPhoto: 0.9,              // 벽돌 사진 한 장이 덮는 크기 (벽돌 약 12줄 = 0.9m)
   officeFloor: 3.4, officeBay: 3.5, officeWin: [2.6, 1.7, 0.9],
   plasterPhoto: 2.0,
   glassFloor: 3.8, glassPanel: 1.5, spandrel: 0.9, mullion: 0.06, // 유리 빌딩: 층 높이, 유리 한 장 폭, 층 사이 불투명 띠, 창틀 굵기
-  glassFrom: 30,                // 이 높이(m) 이상은 유리 빌딩
+  aptFloor: 2.8,                // 아파트: 층 높이 2.8m, 한 집(베이) 폭 약 3m
+  aptSlab: 26,                  // 바닥 모양의 짧은 폭이 이보다 좁고 높이가 높으면 판상형 아파트로 봐요
+  glassFrom: 30,                // 이 높이(m) 이상은 유리 빌딩 (아파트가 아니면)
+  road: { motorway: 20, trunk: 20, primary: 20, secondary: 15, tertiary: 11, minor: 7, service: 4.5, track: 3.5, path: 2.6, pedestrian: 3.5 },
+  walkW: 3,                     // 차도 양옆 인도 폭
+  roadRadius: 700,              // 내 주변 몇 m까지 길을 그릴지
   officeFrom: 14,               // 이 높이 이상은 사무실(흰 벽)
   radius: 1500,                 // 내 주변 몇 m까지 건물을 그릴지
 };
@@ -680,6 +721,27 @@ function glassTex() {
   g.fillRect(0, (H - M.spandrel) * PPM - 2, W * PPM, 4); g.fillRect(0, H * PPM - 4, W * PPM, 4);
   return [c, W, H];
 }
+function aptTex() {   // 한국 아파트 외벽: 흰 판넬 기둥 + 회색 띠 + 큰 거실창(난간) + 작은 방 창, 2집 × 1층
+  const F = M.aptFloor, W = 6.4, [c, g] = canvas(W, F), P = x => x * PPM;
+  g.fillStyle = '#ecebe7'; g.fillRect(0, 0, P(W), P(F));
+  g.fillStyle = '#a3a5a7'; g.fillRect(P(2.75), 0, P(0.9), P(F)); g.fillRect(P(5.9), 0, P(0.5), P(F));    // 회색 세로 띠
+  g.fillStyle = '#d9d8d4'; g.fillRect(0, P(F - 0.12), P(W), P(0.12));                                       // 층 사이 줄눈
+  const glassW = (x, y, w, h) => {
+    g.fillStyle = '#2e3a44'; g.fillRect(P(x), P(y), P(w), P(h));
+    const gr = g.createLinearGradient(P(x), P(y), P(x + w), P(y + h)); gr.addColorStop(0, 'rgba(170,195,215,.55)'); gr.addColorStop(0.6, 'rgba(60,80,95,.2)');
+    g.fillStyle = gr; g.fillRect(P(x), P(y), P(w), P(h));
+    g.fillStyle = '#c9cbcc'; g.fillRect(P(x + w / 2) - 2, P(y), 4, P(h));                                    // 가운데 창틀
+    g.strokeStyle = '#c9cbcc'; g.lineWidth = 3; g.strokeRect(P(x), P(y), P(w), P(h));
+  };
+  // 큰 거실창 + 검은 난간
+  for (const x of [0.35, 3.75]) {
+    glassW(x, 0.35, 2.1, 2.05);
+    g.fillStyle = '#23272b'; g.fillRect(P(x), P(1.35), P(2.1), 3); g.fillRect(P(x), P(2.35), P(2.1), 3);
+    for (let k = 0; k <= 21; k++) g.fillRect(P(x + k * 0.1), P(1.35), 2, P(1.0));
+  }
+  glassW(2.95, 0.75, 0.5, 1.2);   // 작은 방 창 (회색 띠 안)
+  return [c, W, F];
+}
 const maxAniso = () => renderer.r.capabilities.getMaxAnisotropy();
 function makeTex([c, wM, hM]) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso();
@@ -690,6 +752,14 @@ function makeMaterials() {
   const brick = makeTex(wallTex(texImg.brick, M.brickPhoto, '#a0523c', M.villaFloor, M.villaBay, M.villaWin, '#e9e1d4'));
   const office = makeTex(wallTex(texImg.plaster, M.plasterPhoto, '#d9d6cf', M.officeFloor, M.officeBay, M.officeWin, '#c9c6c0'));
   const glass = makeTex(glassTex());
+  const apt = makeTex(aptTex());
+  // 바닥 재질: 사진 한 장 = 실제 몇 m (세상 좌표 x,z를 그대로 무늬 좌표로 써서 이음매 없이)
+  const groundTex = (img, color) => {
+    if (!img) return new THREE.MeshBasicMaterial({ color, depthWrite: false });
+    const t = new THREE.Texture(img); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso(); t.needsUpdate = true;
+    return new THREE.MeshLambertMaterial({ map: t, depthWrite: false });
+  };
+  const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, depthWrite: false, transparent: opacity < 1, opacity });
   // 유리에 비치는 하늘: 하늘 사진(위쪽 절반)으로 360° 반사 그림을 만듦
   let env = null;
   if (texImg.sky) {
@@ -702,12 +772,137 @@ function makeMaterials() {
     brick: { tex: brick, m: new THREE.MeshLambertMaterial({ map: brick.t }) },
     office: { tex: office, m: new THREE.MeshLambertMaterial({ map: office.t }) },
     glass: { tex: glass, m: new THREE.MeshPhongMaterial({ map: glass.t, envMap: env, combine: THREE.MixOperation, reflectivity: 0.3, shininess: 90, specular: 0x8899aa }) },
+    apt: { tex: apt, m: new THREE.MeshLambertMaterial({ map: apt.t }) },
     roof: { m: new THREE.MeshLambertMaterial({ color: 0x8f8b85 }) },
+    // 바닥: 그리는 순서(renderOrder)로 위아래를 정해요 (인도 → 연석 → 차도 → 차선 → 내 길)
+    walk: { m: groundTex(texImg.pavers, 0xc9c2b6), o: -40, photo: PHOTO_M.pavers },
+    curb: { m: flat(0x9c9a96), o: -35 },
+    road: { m: groundTex(texImg.asphalt, 0x5f6268), o: -30, photo: PHOTO_M.asphalt },
+    alley: { m: groundTex(texImg.alley, 0xd6cfc3), o: -30, photo: PHOTO_M.alley },
+    yellow: { m: flat(0xf2c230), o: -20 },
+    white: { m: flat(0xf4f4f0), o: -20 },
+    route: { m: new THREE.MeshBasicMaterial({ color: 0xe8467c, transparent: true, opacity: 0.6, depthWrite: false }), o: 10 },
   };
 }
 
 /* ---- 건물 만들기: 지도 데이터의 바닥 모양 + 높이(m) → 벽·지붕 ---- */
 let city = null, builtAt = null, builtT = 0, dirty = true;
+function slabWidth(p) {   // 바닥 모양의 짧은 쪽 폭(m): 가장 긴 변 방향으로 돌려서 잰 두께
+  let best = 0, ang = 0;
+  for (let i = 0; i < p.length - 1; i++) { const L = Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]); if (L > best) { best = L; ang = Math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0]); } }
+  const s = Math.sin(ang), c = Math.cos(ang); let lo = Infinity, hi = -Infinity;
+  for (const q of p) { const v = -s * q[0] + c * q[1]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  return hi - lo;
+}
+
+/* ---- 바닥(도로·인도·차선·내 길)도 실제 미터로: 무늬 좌표 = 세상 좌표(m) ÷ 사진 한 장 크기(m) ---- */
+function tri(arr, A, B, C, y, photo) {
+  if ((B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) < 0) [B, C] = [C, B];   // 위를 보게
+  for (const q of [A, B, C]) arr.push(q[0], y, q[1], 0, 1, 0, photo ? q[0] / photo : 0, photo ? q[1] / photo : 0);
+}
+function ribbon(arr, pts, hw, y = 0, photo = 0, off = 0, caps = true) {   // 선을 폭 2·hw 띠로 (off = 가운데에서 옆으로 m)
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 0.05) continue;
+    const nx = -dz / L, nz = dx / L, o1 = off - hw, o2 = off + hw;
+    const A = [a[0] + nx * o1, a[1] + nz * o1], B = [b[0] + nx * o1, b[1] + nz * o1], C = [b[0] + nx * o2, b[1] + nz * o2], D = [a[0] + nx * o2, a[1] + nz * o2];
+    tri(arr, A, B, C, y, photo); tri(arr, A, C, D, y, photo);
+  }
+  if (caps) for (const c of pts) {   // 꺾이는 곳 틈 메우기: 둥근 이음
+    for (let k = 0; k < 10; k++) {
+      const t0 = k / 10 * Math.PI * 2, t1 = (k + 1) / 10 * Math.PI * 2;
+      tri(arr, c, [c[0] + Math.cos(t0) * hw, c[1] + Math.sin(t0) * hw], [c[0] + Math.cos(t1) * hw, c[1] + Math.sin(t1) * hw], y, photo);
+    }
+  }
+}
+let junc = new Map();   // 교차로 [x, z, 반지름]을 20m 칸마다 모아 둠: 이 안에서는 차선을 그리지 않아요 (실제 도로처럼)
+function nearJunc(p) {
+  const cx = Math.floor(p[0] / 20), cz = Math.floor(p[1] / 20);
+  for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++)
+    for (const j of junc.get((cx + i) + ',' + (cz + k)) || []) if ((p[0] - j[0]) ** 2 + (p[1] - j[1]) ** 2 < j[2] * j[2]) return true;
+  return false;
+}
+function dashes(arr, pts, w, off, on = 1e9, gap = 0) {   // 차선: on m 칠하고 gap m 띄우기 (기본 = 실선), 교차로 안은 건너뜀
+  let phase = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+    const nx = -(b[1] - a[1]) / L * off, nz = (b[0] - a[0]) / L * off;
+    let s = 0;
+    while (s < L) {
+      const inDash = phase < on, len = Math.min(L - s, 2, inDash ? on - phase : on + gap - phase);   // 2m씩 잘라서 교차로 검사
+      const p = t => [a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L];
+      const mid = p(s + len / 2);
+      if (inDash && !nearJunc([mid[0] + nx, mid[1] + nz])) ribbon(arr, [p(s), p(s + len)], w / 2, 0, 0, off, false);
+      s += len; phase = (phase + len) % (on + gap);
+    }
+  }
+}
+function zebra(arr, a, b, hw, at) {   // 횡단보도: 길 방향으로 3m 길이 흰 막대를 0.9m 간격으로 길 폭만큼
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < at + 2) return;
+  const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L, c = [a[0] + dx * at, a[1] + dz * at];
+  const seg = [[c[0] - dx * 1.5, c[1] - dz * 1.5], [c[0] + dx * 1.5, c[1] + dz * 1.5]];
+  for (let o = -hw + 0.6; o <= hw - 0.4; o += 0.9) ribbon(arr, seg, 0.225, 0, 0, o, false);
+}
+const CAR = c => !['path', 'pedestrian', 'track'].includes(c);
+function buildGround(acc) {
+  let fs; try { fs = map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' }); } catch { return; }
+  const [hx, hz] = toLocal(hero.pos), seen = new Set();
+  const lines = [];
+  for (const f of fs) {
+    const P = f.properties, cls = P.class;
+    if (!(cls in M.road) || P.brunnel === 'tunnel' || P.indoor) continue;
+    const g = f.geometry, parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    for (const part of parts) {
+      const key = cls + part[0].join() + part.at(-1).join(); if (seen.has(key)) continue; seen.add(key);   // 타일마다 겹쳐 오는 같은 선
+      const pts = part.map(toLocal);
+      if (!pts.some(p => Math.hypot(p[0] - hx, p[1] - hz) < M.roadRadius)) continue;
+      lines.push({ cls, pts, w: M.road[cls], car: CAR(cls) });
+    }
+  }
+  for (const L of lines) if (L.car) ribbon(acc.walk, L.pts, L.w / 2 + M.walkW, 0, MAT.walk.photo);
+  for (const L of lines) if (L.car) ribbon(acc.curb, L.pts, L.w / 2 + 0.25);
+  for (const L of lines) L.car ? ribbon(acc.road, L.pts, L.w / 2, 0, MAT.road.photo) : ribbon(acc.alley, L.pts, L.w / 2, 0, MAT.alley.photo);
+  // 교차로 찾기: 차도 두 개 이상이 같은 점을 지나면 교차로. 반지름 = 만나는 길 중 가장 넓은 길의 절반 + 1.5m
+  const cnt = new Map(), key = p => Math.round(p[0] * 2) + ',' + Math.round(p[1] * 2);
+  for (const L of lines) if (L.car) for (const p of L.pts) {
+    const k = key(p), e = cnt.get(k) || { p, n: 0, w: 0, ids: new Set() };
+    if (!e.ids.has(L)) { e.ids.add(L); e.n++; e.w = Math.max(e.w, L.w); } cnt.set(k, e);
+  }
+  junc = new Map();
+  for (const e of cnt.values()) if (e.n >= 2) { const k = Math.floor(e.p[0] / 20) + ',' + Math.floor(e.p[1] / 20); if (!junc.has(k)) junc.set(k, []); junc.get(k).push([e.p[0], e.p[1], e.w / 2 + 1.5]); }
+  const isJ = p => { const e = cnt.get(key(p)); return e && e.n >= 2 ? e : null; };
+  for (const L of lines) {
+    if (!L.car) continue;
+    const hw = L.w / 2;
+    if (L.w >= 15) {   // 큰길: 가운데 노란 겹선, 차선마다 흰 점선, 가장자리 흰 실선
+      dashes(acc.yellow, L.pts, 0.15, -0.17); dashes(acc.yellow, L.pts, 0.15, 0.17);
+      for (let o = 3.4; o < hw - 1.2; o += 3.3) { dashes(acc.white, L.pts, 0.15, o, 5, 8); dashes(acc.white, L.pts, 0.15, -o, 5, 8); }
+      dashes(acc.white, L.pts, 0.15, hw - 0.35); dashes(acc.white, L.pts, 0.15, -(hw - 0.35));
+    } else if (L.cls === 'tertiary') dashes(acc.yellow, L.pts, 0.15, 0);   // 중간 길: 가운데 노란 선
+    else if (L.cls === 'minor') dashes(acc.white, L.pts, 0.12, 0, 3, 5);   // 동네 길: 가운데 흰 점선
+    // 넓은 길이 교차로에 닿는 끝마다 횡단보도
+    if (L.w >= 11) {
+      const P = L.pts, s = isJ(P[0]), e = isJ(P.at(-1));
+      if (s) zebra(acc.white, P[0], P[1], hw, s.w / 2 + 3.5);
+      if (e) zebra(acc.white, P.at(-1), P.at(-2), hw, e.w / 2 + 3.5);
+    }
+  }
+}
+let routeMesh = null, routeFor = null, routeOrigin = null;
+function buildRoute() {   // 내 길: 바닥에 깔린 분홍 띠 (폭 1.2m)
+  if (routeMesh) { scene.remove(routeMesh); routeMesh.geometry.dispose(); routeMesh = null; }
+  routeFor = route; routeOrigin = origin;
+  if (!route || !MAT) return;
+  const arr = []; ribbon(arr, route.coords.map(toLocal), 0.6, 0.02);
+  routeMesh = meshOf(arr, MAT.route); scene.add(routeMesh);
+}
+function meshOf(arr, mat) {
+  const buf = new THREE.InterleavedBuffer(new Float32Array(arr), 8), geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+  geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+  geo.setAttribute('uv', new THREE.InterleavedBufferAttribute(buf, 2, 6));
+  const mesh = new THREE.Mesh(geo, mat.m); mesh.frustumCulled = false; mesh.renderOrder = mat.o ?? 0;
+  return mesh;
+}
 function buildCity() {
   let fs; try { fs = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }); } catch { return false; }
   if (!fs.length) return false;
@@ -715,20 +910,23 @@ function buildCity() {
   const best = new Map();   // 같은 건물이 여러 타일에 겹쳐 오면 하나만
   for (const f of fs) {
     const g = f.geometry; if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue;
+    // 건물 윤곽 + 건물 부분이 같은 자리에 겹쳐 오면, 윤곽(hide_3d)은 빼요 → 두 벽이 겹쳐 깜빡이던 문제
+    if (f.properties.hide_3d) continue;
     const first = g.type === 'Polygon' ? g.coordinates[0][0] : g.coordinates[0][0][0];
     if (dist(first, hero.pos) > M.radius) continue;
     const n = JSON.stringify(g.coordinates).length, key = f.id ?? first.join();
     if (!best.has(key) || best.get(key).n < n) best.set(key, { f, n });
   }
-  const acc = { brick: [], office: [], glass: [], roof: [] };   // [x,y,z, nx,ny,nz, u,v] 묶음
+  const acc = { brick: [], office: [], glass: [], apt: [], roof: [] };   // [x,y,z, nx,ny,nz, u,v] 묶음
   const push = (arr, p, n, uv) => arr.push(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]);
   for (const { f } of best.values()) {
     const P = f.properties, top = +(P.render_height ?? 8), base = +(P.render_min_height ?? 0);
     if (!(top > base)) continue;
     const idn = typeof f.id === 'number' ? f.id : 0;
-    const kind = top >= M.glassFrom ? 'glass' : (top >= M.officeFrom || idn % 3 === 0) ? 'office' : 'brick';
-    const tex = { brick: [M.villaBay * 2, M.villaFloor], office: [M.officeBay * 2, M.officeFloor], glass: [M.glassPanel * 2, M.glassFloor] }[kind];
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    const kind = top >= 24 && slabWidth(polys[0][0].map(toLocal)) < M.aptSlab ? 'apt'   // 길쭉하고 높은 건물 = 아파트
+      : top >= M.glassFrom ? 'glass' : (top >= M.officeFrom || idn % 3 === 0) ? 'office' : 'brick';
+    const tex = { brick: [M.villaBay * 2, M.villaFloor], office: [M.officeBay * 2, M.officeFloor], glass: [M.glassPanel * 2, M.glassFloor], apt: [6.4, M.aptFloor] }[kind];
     for (const rings of polys) {
       const loc = rings.map(r => { const p = r.map(toLocal); if (p.length > 1 && p[0][0] === p.at(-1)[0] && p[0][1] === p.at(-1)[1]) p.pop(); return p; });
       loc.forEach((p, ri) => {
@@ -761,28 +959,22 @@ function buildCity() {
       }
     }
   }
+  Object.assign(acc, { walk: [], curb: [], road: [], alley: [], yellow: [], white: [] });
+  buildGround(acc);
   const grp = new THREE.Group();
-  for (const k in acc) {
-    if (!acc[k].length) continue;
-    const buf = new THREE.InterleavedBuffer(new Float32Array(acc[k]), 8), geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
-    geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buf, 3, 3));
-    geo.setAttribute('uv', new THREE.InterleavedBufferAttribute(buf, 2, 6));
-    const mesh = new THREE.Mesh(geo, MAT[k].m); mesh.frustumCulled = false; grp.add(mesh);
-  }
+  for (const k in acc) if (acc[k].length) grp.add(meshOf(acc[k], MAT[k]));
   if (city) { scene.remove(city); city.traverse(o => o.geometry?.dispose()); }
   city = grp; scene.add(city);
+  if (routeOrigin !== origin) buildRoute();
   builtAt = hero.pos.slice(); builtT = performance.now(); dirty = false;
   return true;
 }
 
 /* ---- 나: Blender로 정리한 사람 모델 (키 1.7m) ---- */
 let me = null, mixer = null, walk = null, idle = null, moving = false, mats = [];
-if (window.PERSON_GLB) {
-  const bin = Uint8Array.from(atob(window.PERSON_GLB), c => c.charCodeAt(0));
-  new GLTFLoader().parse(bin.buffer, '', g => {
-    const model = g.scene, box = new THREE.Box3().setFromObject(model), h = box.max.y - box.min.y;
-    model.scale.setScalar(M.person / h); model.position.y = -box.min.y * M.person / h;   // 발바닥 = 땅(0m)
+// 실사풍 사람: Grab3D "Man in T-Shirt and Jeans" (CC0), blender/prep_real_person.py로 1 = 1m·키 1.65m·발 = 0m로 정리
+new GLTFLoader().load('models/person_real.glb', g => {
+    const model = g.scene;
     model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; mats.push(o.material); } });
     me = new THREE.Group(); me.add(model);
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.35, 24), new THREE.MeshBasicMaterial({ color: 0x1b1b2f, transparent: true, opacity: 0.28, depthWrite: false }));
@@ -793,8 +985,16 @@ if (window.PERSON_GLB) {
     walk = mixer.clipAction(clip('Walk') || g.animations[0]);
     idle = clip('Idle') ? mixer.clipAction(clip('Idle')) : null;
     (idle || walk).play();
-  }, err => console.error('사람 모델을 못 불러왔어요', err));
-}
+    if (!idle) { walk.paused = true; walk.time = walk.getClip().duration * 0.25; }
+    // 받은 걷기 동작은 몸 전체가 약 1.3m 떠 있게 만들어져 있어요 → 걷는 자세에서 발바닥을 재서 땅(0m)에 붙임
+    let low = Infinity, high = -Infinity;
+    for (let k = 0; k < 8; k++) {   // 걸음 한 바퀴 중 8군데에서 가장 낮은 발·가장 높은 머리
+      walk.time = walk.getClip().duration * k / 8; mixer.update(0); model.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(model, true); low = Math.min(low, b.min.y); high = Math.max(high, b.max.y);
+    }
+    if (isFinite(low) && high > low) { const s = M.person / (high - low); model.scale.multiplyScalar(s); model.position.y = -low * s; }
+    walk.time = walk.getClip().duration * 0.25; mixer.update(0);
+}, undefined, err => { console.error('사람 모델을 못 불러왔어요', err); document.body.classList.remove('model3d'); });
 
 /* ---- 지도 안에 끼워 넣는 3D 층 ---- */
 let lastT = performance.now();
@@ -807,6 +1007,7 @@ const layer = {
   },
   render(gl, args) {
     if (!origin) return;
+    if (route !== routeFor) buildRoute();
     const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
     // 3D 세상(미터) → 지도 화면: 지도가 준 행렬 × (기준점 이동, 미터→메르카토르, y위·z남 → 지도 축)
     const l = new THREE.Matrix4().makeTranslation(oMerc.x, oMerc.y, 0)
@@ -827,7 +1028,7 @@ const layer = {
       me.rotation.y = Math.PI - rad(hero.h);   // 모델 앞(+z) → 내가 보는 방향 (북쪽 = -z)
       const go = hero.spd > 0.2;
       if (go !== moving && idle) { moving = go; const [a, c] = go ? [idle, walk] : [walk, idle]; c.reset().play(); a.crossFadeTo(c, 0.25, false); }
-      else if (!idle) walk.paused = !go;
+      else if (!idle) { walk.paused = !go; if (!go) walk.time = walk.getClip().duration * 0.25; }   // 멈추면 두 발이 모인 자세로
       walk.timeScale = Math.max(0.7, hero.spd / 1.4);
       mixer.update(dt);
       const op = cam.dNow < 1.6 ? 0.35 : 1;
@@ -849,6 +1050,8 @@ setInterval(() => {
     if (buildCity() && !document.body.classList.contains('model3d')) {
       // 지도 프로그램의 건물(픽셀 무늬)은 숨기고 미터로 그린 건물만 보여요
       for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none');
+      // 길·안내선도 미터로 다시 그렸으니 지도 프로그램의 것(픽셀 무늬라 확대하면 크기가 변함)은 숨겨요
+      for (const id of ['st-walk', 'st-curb', 'st-road', 'st-lane', 'st-dash', 'route-line']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
       if (me) document.body.classList.add('model3d');
     }
   }
