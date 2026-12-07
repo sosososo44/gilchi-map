@@ -6,8 +6,21 @@
 const json = (o, s = 200, age = 0) => new Response(JSON.stringify(o), { status: s, headers: {
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': age ? `public, max-age=${age}` : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
+// 같은 곳(IP)에서 1분에 60번까지 (서울시 키의 하루 사용량을 지켜요)
+const hits = new Map();
+function limited(ip, now) {
+  const h = hits.get(ip);
+  if (!h || now - h.t > 60_000) {
+    if (hits.size > 5000) for (const [k, v] of hits) if (now - v.t > 60_000) hits.delete(k);
+    if (hits.size > 20000) return true;
+    hits.set(ip, { t: now, n: 1 }); return false;
+  }
+  return ++h.n > 60;
+}
+
 export async function onRequestGet({ request, env }) {
-  const key = env.SEOUL_KEY ?? Object.entries(env).find(([k]) => k.trim() === 'SEOUL_KEY')?.[1];   // 이름 앞뒤 빈칸이 있어도 찾아요
+  if (limited(request.headers.get('CF-Connecting-IP') || '?', Date.now())) return json({ error: 'slow-down' }, 429);
+  const key = String(env.SEOUL_KEY ?? Object.entries(env).find(([k]) => k.trim() === 'SEOUL_KEY')?.[1] ?? '').trim();   // 이름 앞뒤 빈칸이 있어도 찾아요
   if (!key) return json({ error: 'no-key' }, 200, 300);
   const st = (new URL(request.url).searchParams.get('st') || '').replace(/역$/, '').trim();
   if (!/^[가-힣0-9A-Za-z·()]{1,20}$/.test(st)) return json({ error: 'bad-station' }, 400);
