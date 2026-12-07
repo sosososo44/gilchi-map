@@ -12,7 +12,6 @@ export const CHARS = [
   { id: 'K1IczhnvQ5', name: '큐브맨', cat: 'people', h: 1.6, idle: 'Idle', walk: 'Run', ws: 0.8, by: 'Quaternius', lic: 'CC0' },
   { id: 'DgOCW9ZCRJ', name: '모험가', cat: 'people', h: 1.6, idle: 'Idle', walk: 'Walk', by: 'Quaternius', lic: 'CC0' },
   { id: 'QCm7qe9uNJ', name: '로봇', cat: 'people', h: 1.6, idle: 'Robot_Idle', walk: 'Robot_Walking', by: 'Quaternius', lic: 'CC0' },
-  { id: '5w8lyCoYczM', name: '땅콩군', cat: 'people', h: 1.4, rot: Math.PI, move: 'hop', by: 'sugamo', lic: 'CC-BY 3.0' },
   { id: 'TFlEjNafR1', name: '바나나', cat: 'food', h: 1.6, move: 'hop', by: 'Polygonal Mind', lic: 'CC0' },
   { id: 'iLXK3xuc0y', name: '당근', cat: 'food', h: 1.6, move: 'hop', by: 'Polygonal Mind', lic: 'CC0' },
   { id: '2lGhZbQKqS', name: '아보카도', cat: 'food', h: 1.4, rot: -Math.PI / 2, move: 'hop', by: 'Polygonal Mind', lic: 'CC0' },

@@ -431,7 +431,7 @@ const big = new maplibregl.Map({ container: 'bigMap', center: hero.pos, zoom: la
   pixelRatio: PR, attributionControl: false, fadeDuration: 0 });
 big.touchZoomRotate.enableRotation(); big.touchPitch.disable();   // 두 손가락으로 돌리기 (기울이기는 안 함)
 big.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution:   // 대중교통·날씨 자료 출처 (Transitous는 출처·연락처를 보이게 두라고 해요)
-  '<a href="https://transitous.org/sources/" target="_blank">Transitous</a> · <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> · 문의 <a href="https://github.com/sosososo44/gilchi-map" target="_blank">GitHub</a>' }), 'bottom-left');
+  '<a href="https://transitous.org/sources/" target="_blank">Transitous</a> · <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> · 문의 <a href="https://github.com/sosososo44/gilchi-map" target="_blank">GitHub</a> · <a href="/privacy" target="_blank">개인정보 처리방침</a>' }), 'bottom-left');
 big.setStyle(STYLE, { transformStyle: (_, s) => {
   for (const l of s.layers) {
     if (isName(l)) l.layout['text-field'] = koName;
@@ -855,9 +855,12 @@ addEventListener('resize', () => rv && rv.relayout());
 let searchFor = 'to', acT = 0, acSeq = 0, lastList = [];
 const inp = kind => kind === 'from' ? $('qFrom') : $('q');
 function closeResults() { $('results').innerHTML = ''; lastList = []; }
+// 카카오 검색 결과(이름·좌표)는 저장하면 안 돼요(카카오 이용 정책) → 카카오에서 고른 곳은 검색어만 남기고, 누르면 다시 검색해요
 let recents = []; try { recents = JSON.parse(localStorage.getItem('gilchiRecent') || '[]'); } catch { }
+if (!localStorage.getItem('gilchiRecentV2')) { recents = recents.map(r => ({ name: r.name, q: 1 })); try { localStorage.setItem('gilchiRecent', JSON.stringify(recents)); localStorage.setItem('gilchiRecentV2', '1'); } catch { } }   // 예전 기록은 검색어만
 function remember(it) {
-  recents = [{ name: it.name, sub: it.sub || '', lng: it.lng, lat: it.lat }, ...recents.filter(r => r.name !== it.name)].slice(0, 8);
+  const keep = it.k || it.q ? { name: it.name, q: 1 } : { name: it.name, sub: it.sub || '', lng: it.lng, lat: it.lat };
+  recents = [keep, ...recents.filter(r => r.name !== it.name)].slice(0, 8);
   try { localStorage.setItem('gilchiRecent', JSON.stringify(recents)); } catch { }
 }
 function nearLL() { return gps || (start ? [start.lng, start.lat] : big.getCenter().toArray()); }
@@ -867,7 +870,7 @@ async function kakaoSearch(q) {
   return new Promise(ok => new kakao.maps.services.Places().keywordSearch(q, (data, st) => {
     if (st !== kakao.maps.services.Status.OK) return ok(st === kakao.maps.services.Status.ZERO_RESULT ? [] : null);
     ok(data.map(d => ({ name: d.place_name, sub: [d.category_name?.split(' > ').pop(), d.road_address_name || d.address_name].filter(Boolean).join(' · '),
-      lng: +d.x, lat: +d.y })));
+      lng: +d.x, lat: +d.y, k: 1 })));
   }, { location: new kakao.maps.LatLng(lat, lng), size: 12 }));
 }
 async function photonSearch(q) {
@@ -895,8 +898,8 @@ function showList(kind, list, q, note) {
   }
   const here = nearLL();
   for (const it of list) {
-    const li = document.createElement('li'), d = dist(here, [it.lng, it.lat]);
-    li.innerHTML = `<span class="t">${it.recent ? '<span class="rc">🕘</span> ' : ''}${hl(it.name, q)}<small>${esc(it.sub || '')}</small></span><span class="km">${fmtM(d)}</span>`;
+    const li = document.createElement('li'), d = it.q ? NaN : dist(here, [it.lng, it.lat]);
+    li.innerHTML = `<span class="t">${it.recent ? '<span class="rc">🕘</span> ' : ''}${hl(it.name, q)}<small>${esc(it.sub || '')}</small></span><span class="km">${isNaN(d) ? '' : fmtM(d)}</span>`;
     li.onclick = () => pick(kind, it);
     ul.appendChild(li);
   }
@@ -936,6 +939,7 @@ $('qClear').onclick = () => {
   closeResults();
 };
 function pick(kind, it) {
+  if (it.q) { inp(kind).value = it.name; searchFor = kind; suggest(kind); return; }   // 검색어만 남은 최근 기록: 다시 찾아서 고르게
   closeResults(); inp(kind).value = it.name; inp(kind).blur(); remember(it);
   (kind === 'from' ? setStart : setDest)(it.lng, it.lat, it.name);
   if (kind === 'from' && !dest) setTimeout(() => $('q').focus(), 50);   // 다음은 도착지
