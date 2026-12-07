@@ -7,7 +7,7 @@ const json = (o, s = 200, age = 0) => new Response(JSON.stringify(o), { status: 
   'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': age ? `public, max-age=${age}` : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
 export async function onRequestGet({ request, env }) {
-  const key = env.SEOUL_KEY;
+  const key = env.SEOUL_KEY ?? Object.entries(env).find(([k]) => k.trim() === 'SEOUL_KEY')?.[1];   // 이름 앞뒤 빈칸이 있어도 찾아요
   if (!key) return json({ error: 'no-key' }, 200, 300);
   const st = (new URL(request.url).searchParams.get('st') || '').replace(/역$/, '').trim();
   if (!/^[가-힣0-9A-Za-z·()]{1,20}$/.test(st)) return json({ error: 'bad-station' }, 400);

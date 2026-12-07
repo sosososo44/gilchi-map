@@ -60,6 +60,8 @@ function limited(ip, now) {
   }
   return ++h.n > 40;
 }
+// 환경 변수 읽기: 대시보드에서 이름 앞뒤에 빈칸이 들어가도 찾아요
+const envOf = (env, name) => { const v = env[name] ?? Object.entries(env).find(([k]) => k.trim() === name)?.[1]; return typeof v === 'string' ? v.trim() : v; };
 const okOrigin = o => !o || /^https:\/\/([a-z0-9-]+\.)?gilchi-map\.pages\.dev$/.test(o);
 const FAKE = /카카오|kakao|고객\s*센터|관리자|운영자|운영팀|경찰|검찰|법원|은행|국세청|길칮|공식|admin|support|official/i;
 const cleanName = s => { const n = String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩<>]/g, '').trim().slice(0, 12); return FAKE.test(n) ? '' : n; };
@@ -74,7 +76,7 @@ function chunked(db, head, rows, per) {
 }
 async function human(env, token, ip) {
   if (typeof token !== 'string' || token.length > 2048) return false;
-  const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', token); if (ip) fd.append('remoteip', ip);
+  const fd = new FormData(); fd.append('secret', envOf(env, 'TURNSTILE_SECRET')); fd.append('response', token); if (ip) fd.append('remoteip', ip);
   try { const v = await (await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd })).json(); return !!v.success; }
   catch { return false; }
 }
@@ -116,8 +118,8 @@ export async function onRequestPost({ request, env }) {
 
   if (!light) {
     if (!old) {   // 새 코드
-      if (env.TURNSTILE_SECRET && !(await human(env, b.ts, ip))) return json({ error: 'need-human', site: env.TURNSTILE_SITE || '' }, 403);
-      const cap = +env.NEW_CAP || 2000;
+      if (envOf(env, 'TURNSTILE_SECRET') && !(await human(env, b.ts, ip))) return json({ error: 'need-human', site: envOf(env, 'TURNSTILE_SITE') || '' }, 403);
+      const cap = +envOf(env, 'NEW_CAP') || 2000;
       const c = await db.prepare('INSERT INTO daily (d, n) VALUES (?1, 1) ON CONFLICT(d) DO UPDATE SET n = n + 1 RETURNING n').bind(day(now)).first();
       if (c && c.n > cap) return json({ error: 'full' }, 429);
     }
