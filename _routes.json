@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/", "/index", "/index.html", "/clean3d", "/clean3d.html", "/real3d", "/real3d.html", "/privacy", "/privacy.html", "/api/*"],
+  "exclude": []
+}
