@@ -1,7 +1,7 @@
 /* 친구·설정 (☰ → 친구 / 설정)
    - 내 친구 코드: 처음 열 때 만들어 이 휴대폰에 저장해요 (id = 친구 코드, key = 나만 아는 비밀 값)
-   - 친구 목록은 이 휴대폰에 저장하고, 친구가 있을 때만 30초마다 서버(/api/ping)와 접속 상태·위치를 주고받아요
-   - 위치는 ①내가 위치를 허용했고 ②설정에서 "친구에게 내 위치 보이기"가 켜져 있고 ③서로 친구로 추가했을 때만 보여요
+   - 친구 목록은 이 휴대폰에 저장하고, 서버(/api/ping)와는 접속 상태·이름·캐릭터만 주고받아요
+   - 친구 위치 공유는 2026-12-07에 없앴어요 (위치정보법 부담): 위치는 서버로 보내지 않아요
    - 친구 추가 3가지: ①초대 링크(카톡 등으로 보내기) ②QR(만나서 카메라로 찍기) ③친구 코드 입력
      · 링크·QR에는 내 초대 값(iv)이 들어 있어서, 친구가 그걸로 추가하면 내 휴대폰이 바로 수락해요
      · 코드로 추가하면 상대에게 "친구 요청"이 가고, 상대가 수락해야 친구가 돼요 */
@@ -21,7 +21,9 @@ export function me() {
   if (!m.iv || !(Date.now() - (m.ivt || 0) < 864e5)) { m.iv = rnd(8, ABC); m.ivt = Date.now(); write(LS.me, m); }
   return m;
 }
-export const getSet = () => { const s = { share: false, fx: true, name: '', ...read(LS.set, {}) }; if (!s.shareOk) s.share = false; return s; };   // 위치 공유는 동의하고 켠 사람만 (처음엔 꺼짐, 예전에 켰어도 동의 전이면 꺼짐)
+export const getSet = () => ({ fx: true, name: '', ...read(LS.set, {}), share: false });   // 위치 공유는 없앴어요 (항상 꺼짐)
+// 예전에 저장된 위치 공유 설정·동의 기록은 지워요
+try { const s = read(LS.set, null); if (s && ('share' in s || 'shareOk' in s)) { delete s.share; delete s.shareOk; write(LS.set, s); } } catch { }
 const setSet = (k, v) => { write(LS.set, { ...read(LS.set, {}), [k]: v }); };
 const friends = () => read(LS.fr, []);
 const fmtCode = c => c.slice(0, 4) + '-' + c.slice(4);
@@ -46,15 +48,6 @@ function humanCheck(site) {
     s.onload = go; s.onerror = () => no(new Error('turnstile')); document.head.append(s);
   });
 }
-/* 내 위치를 지금 받는 친구 알림 (위치정보법: 위치를 남에게 줄 때마다 알려 줘야 해요) */
-let seeMe = [];
-function gotSeeMe(list) {
-  const fr = friends(), nm = id => { const f = fr.find(x => x.id === id), L = live.get(id); return f?.alias || L?.name || f?.hint || fmtCode(id); };
-  const fresh = list.filter(id => !seeMe.includes(id));
-  seeMe = list;
-  if (fresh.length) toastMsg(`📍 ${fresh.map(nm).join(', ')}님에게 지금 내 위치가 보이고 있어요 (끄기: ☰ → 설정)`);
-  window.seeMeNames = list.map(nm);
-}
 
 /* ---------- 서버와 주고받기 ---------- */
 const live = new Map();   // 친구 id → { on, name, ch, mutual, lat, lng, exists }
@@ -65,10 +58,8 @@ let timer = 0, busy = false;
 async function ping(off = false) {
   const fr = friends();
   const m = me(), S = getSet(), c = getChar();
-  const fix = typeof gps !== 'undefined' && gps && Date.now() - gpsT < 120000 ? gps : null;   // 실제 GPS 위치만 (미리 걷기·둘러보기 제외)
-  const body = { id: m.id, key: m.key, name: S.name || '', ch: c.id, share: !!S.share, friends: fr.map(f => f.id), off,
+  const body = { id: m.id, key: m.key, name: S.name || '', ch: c.id, share: false, friends: fr.map(f => f.id), off,
     iv: m.iv, fi: Object.fromEntries(fr.filter(f => f.inv).map(f => [f.id, f.inv])) };
-  if (fix && S.share) { body.lng = +fix[0].toFixed(5); body.lat = +fix[1].toFixed(5); }
   if (!wantsServer()) body.light = true;   // 친구 없고 코드도 준 적 없으면 서버에 저장하지 않고 받은 요청만 봐요
   if (off) { if (!body.light) navigator.sendBeacon?.('/api/ping', JSON.stringify(body)); return; }
   if (busy) return; busy = true;
@@ -85,7 +76,6 @@ async function ping(off = false) {
     live.clear(); for (const f of j.friends || []) live.set(f.id, f);
     server = 'ok';
     gotReqs(j.req || []);
-    gotSeeMe(j.seeMe || []);
   } catch (e) { server = 'down'; live.clear(); }
   finally { busy = false; }
   paintAll();
@@ -117,7 +107,7 @@ export function boot() {
 export function start() {
   if (timer) return;
   ping();
-  const loop = () => { timer = setTimeout(() => { if (!document.hidden) ping(); loop(); }, getSet().share && typeof gps !== 'undefined' && gps ? 30000 : 60000); };   // 위치를 보낼 땐 30초, 아니면 60초마다
+  const loop = () => { timer = setTimeout(() => { if (!document.hidden) ping(); loop(); }, 60000); };   // 60초마다
   loop();
   document.addEventListener('visibilitychange', () => { if (document.hidden) ping(true); else ping(); });
   addEventListener('pagehide', () => ping(true));
@@ -233,11 +223,6 @@ export function openFriends() {
   renderFriends();
   ping();
 }
-function distTxt(L) {
-  if (L.lat == null || typeof gps === 'undefined' || !gps) return '';
-  const d = dist(gps, [L.lng, L.lat]);
-  return d < 1000 ? ` · ${Math.round(d / 10) * 10}m` : ` · ${(d / 1000).toFixed(1)}km`;
-}
 function renderFriends() {
   if (!sheet) return;
   const m = me(), fr = friends();
@@ -248,10 +233,10 @@ function renderFriends() {
       : L.exists === false ? '아직 없는 코드예요 · 상대가 앱에서 친구 화면을 열면 요청이 가요'
       : !L.mutual ? '요청 보냄 · 상대가 수락하면 친구가 돼요'
       : !on ? '접속 안 함'
-      : L.lat == null ? '접속 중 · 위치 안 보임' : '접속 중' + distTxt(L) + (seeMe.includes(f.id) ? ' · 내 위치도 보는 중' : '');
+      : '접속 중';
     const del = sheet.ask === f.id
       ? `<div class="ask"><button data-yes="${f.id}" style="background:#e5484d;color:#fff">삭제</button><button data-no="1" style="background:#f1f3f4">취소</button></div>`
-      : `<button class="ic" data-go="${f.id}" title="지도에서 보기" ${L.lat == null || !on ? 'disabled' : ''}>📍</button><button class="ic del" data-del="${f.id}" title="삭제">🗑</button>`;
+      : `<button class="ic del" data-del="${f.id}" title="삭제">🗑</button>`;
     return `<div class="row"><div class="av"><img src="${thumb(byId(L.ch).id)}" alt=""><i class="dot ${on ? 'on' : 'off'}"></i></div>
       <div class="nm"><b>${esc(name)}</b><small>${esc(sub)}</small></div>${del}</div>`;
   }).join('');
@@ -268,10 +253,10 @@ function renderFriends() {
       <input type="text" name="alias" placeholder="부를 이름 (선택)" maxlength="16" autocomplete="off">
       <div style="display:flex;gap:8px"><button type="button" class="btn" data-cancel="1" style="background:#f1f3f4;color:#3c4043;margin:0">취소</button><button class="btn" style="flex:1;margin:0">요청 보내기</button></div></form>` : ''}
     ${rq ? `<div class="reqs"><h4>받은 친구 요청</h4>${rq}<div class="note" style="margin:4px 0 8px">이름은 보낸 사람이 마음대로 정할 수 있어요. 모르는 사람이면 거절하세요.</div></div>` : ''}
-    ${server === 'down' ? '<div class="warn">친구 서버에 연결하지 못했어요. 접속 상태와 위치는 서버가 준비되면 보여요.</div>' : ''}
+    ${server === 'down' ? '<div class="warn">친구 서버에 연결하지 못했어요. 접속 상태는 서버가 준비되면 보여요.</div>' : ''}
     <div class="legend"><span><i class="dot on"></i>접속 중</span><span><i class="dot off"></i>접속 안 함</span></div>
     ${rows || '<div class="empty">아직 친구가 없어요.<br>초대 링크를 보내거나 QR을 보여 주세요.</div>'}
-    <div class="note">초대 링크·QR은 처음 들어온 한 사람만 바로 친구가 되고(그다음 사람은 내가 수락해야 해요), 하루가 지나면 자동 수락이 꺼져요. 코드로 추가하면 상대가 수락해야 해요. 내 위치는 서로 친구이고 둘 다 위치 공유를 켰을 때만 보여요.</div>`;
+    <div class="note">초대 링크·QR은 처음 들어온 한 사람만 바로 친구가 되고(그다음 사람은 내가 수락해야 해요), 하루가 지나면 자동 수락이 꺼져요. 코드로 추가하면 상대가 수락해야 해요. 친구에게는 접속 중인지·이름·캐릭터만 보이고, 위치는 보이지 않아요.</div>`;
   if (keep) { const f = sheet.bd.querySelector('form.add'); for (const [k, v] of keep) if (f?.[k]) f[k].value = v; if (foc && f?.[foc]) f[foc].focus(); }
   if (sheet.adding && !sheet.typed) { sheet.typed = true; sheet.bd.querySelector('input[name=code]')?.focus(); }
 }
@@ -288,12 +273,6 @@ function onFriendClick(e) {
   if (d.del) { sheet.ask = d.del; renderFriends(); return; }
   if (d.no) { sheet.ask = null; renderFriends(); return; }
   if (d.yes) { removeFriend(d.yes); sheet.ask = null; renderFriends(); return; }
-  if (d.go) {
-    const L = live.get(d.go); if (!L || L.lat == null) return;
-    closeSheet();
-    if (typeof mode !== 'undefined' && mode === '3d') { toastMsg('작은 지도에 친구가 보여요'); return; }
-    big.flyTo({ center: [L.lng, L.lat], zoom: Math.max(big.getZoom(), 16), duration: 900 });
-  }
 }
 function onAdd(e) {
   e.preventDefault();
@@ -344,7 +323,7 @@ export function handleInvite(p) {
     <p><b>${esc(name || fmtCode(id))}</b>님이<br>길칮 친구 초대를 보냈어요!<br><small style="color:#6b6f80">코드 ${fmtCode(id)} · 아는 사람인지 확인해 주세요</small></p>
     <button class="btn" data-yes="1" style="width:100%;height:48px;margin:0 0 8px;border-radius:12px;font-size:16px">친구 되기</button>
     <button class="btn" data-no="1" style="width:100%;height:42px;margin:0;border-radius:12px;background:#f1f3f4;color:#3c4043">나중에</button>
-    <div class="note">친구가 되면 서로 접속 중인지 보이고, 둘 다 허락하면 지도에서 위치도 보여요.</div></div>`;
+    <div class="note">친구가 되면 서로 접속 중인지 보여요. 위치는 보이지 않아요.</div></div>`;
   sheet.bd.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.yes) {
@@ -376,10 +355,9 @@ export function removeFriend(id) {
 /* ---------- 설정 ---------- */
 export function openSettings() {
   me(); openSheet('settings', '설정');
-  const S = getSet(), c = getChar(), who = (window.seeMeNames || []).join(', ');
+  const S = getSet(), c = getChar();
   sheet.bd.innerHTML = `
     <div class="opt"><div><b>내 이름</b><small>친구 목록에 보이는 이름</small></div><input type="text" id="setName" maxlength="12" placeholder="이름" value="${esc(S.name)}" style="width:130px"></div>
-    <div class="opt"><div><b>친구에게 내 위치 보이기</b><small>${S.share && who ? '지금 보는 친구: ' + esc(who) : '서로 친구이고 둘 다 켰을 때만, 접속 중일 때만 보여요'}</small></div><button class="sw ${S.share ? 'on' : ''}" data-k="share"></button></div>
     <div class="opt"><div><b>비·눈 내리는 효과</b><small>3D 화면에서 날씨에 맞춰 비·눈을 그려요</small></div><button class="sw ${S.fx ? 'on' : ''}" data-k="fx"></button></div>
     <div class="opt"><div><b>내 캐릭터</b><small>${esc(c.name)}</small></div><button class="btn" data-char="1">바꾸기</button></div>
     <div class="opt"><div><b>내 친구 코드</b><small>${fmtCode(me().id)}</small></div><button class="btn" data-fr="1">친구</button></div>
@@ -389,10 +367,8 @@ export function openSettings() {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.k) {
       const k = b.dataset.k, v = !getSet()[k];
-      if (k === 'share' && v && !read(LS.set, {}).shareOk) { askShare(); return; }   // 처음 켤 땐 동의부터
       setSet(k, v); b.classList.toggle('on', v);
       if (k === 'fx') window.startFx?.();
-      if (k === 'share') { ping(); toastMsg(v ? '친구에게 내 위치를 보여 줘요' : '이제 친구에게 내 위치가 안 보여요'); }
     }
     if (b.dataset.char) { closeSheet(); import('./charpick.js').then(m => m.openPicker()); }
     if (b.dataset.fr) openFriends();
@@ -408,29 +384,6 @@ export function openSettings() {
     const v = nm.value.trim().slice(0, 12);
     if (v && !safeName(v)) { nm.value = S.name; return toastMsg('사칭으로 보일 수 있는 이름은 쓸 수 없어요'); }
     setSet('name', v); ping(); toastMsg('이름을 저장했어요');
-  });
-}
-/* 위치 공유 동의 (위치정보법: 누구에게·무엇을·얼마나 주는지 알리고 따로 동의받아요, 만 14세 미만은 못 켜요) */
-function askShare() {
-  openSheet('consent', '내 위치를 친구에게 보여 줄까요?');
-  sheet.bd.innerHTML = `
-    <div class="opt"><div><b>누구에게</b><small>서로 친구로 추가한 사람 중, 그 사람도 위치 공유를 켜고 앱을 쓰고 있을 때만</small></div></div>
-    <div class="opt"><div><b>무엇을</b><small>지금 내 위치 한 곳 (휴대폰 GPS, 약 1m 단위)</small></div></div>
-    <div class="opt"><div><b>왜</b><small>친구와 서로 어디쯤 있는지 지도에서 보려고</small></div></div>
-    <div class="opt"><div><b>얼마나 남기나요</b><small>서버에는 마지막 위치 하나만 있어요. 앱을 닫거나 공유를 끄면 바로, 신호가 10분 없으면 지워요. 누가 언제(날짜) 내 위치를 받았는지는 법에 따라 6개월 남겨요(위치는 안 남겨요).</small></div></div>
-    <div class="opt"><div><b>알림</b><small>친구에게 내 위치가 보이기 시작하면 앱이 알려 줘요. 언제든 ☰ → 설정에서 끌 수 있어요.</small></div></div>
-    <label class="opt" style="cursor:pointer"><input type="checkbox" id="ok14" style="width:22px;height:22px"><div><b>만 14세 이상이에요</b><small>만 14세 미만은 위치 공유를 쓸 수 없어요</small></div></label>
-    <label class="opt" style="cursor:pointer"><input type="checkbox" id="okLoc" style="width:22px;height:22px"><div><b>위 내용에 동의해요</b><small><a href="/privacy#loc" target="_blank">위치기반서비스 이용약관·개인정보 처리방침</a></small></div></label>
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-no="1" style="background:#f1f3f4;color:#3c4043;margin:0">안 할래요</button><button class="btn" data-yes="1" style="flex:1;margin:0;height:44px">동의하고 켜기</button></div>`;
-  sheet.bd.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.no) return openSettings();
-    if (b.dataset.yes) {
-      if (!sheet.bd.querySelector('#ok14').checked) return toastMsg('만 14세 이상만 켤 수 있어요');
-      if (!sheet.bd.querySelector('#okLoc').checked) return toastMsg('동의해야 켤 수 있어요');
-      setSet('shareOk', { v: 1, t: Date.now() }); setSet('share', true); ping();
-      toastMsg('친구에게 내 위치를 보여 줘요'); openSettings();
-    }
   });
 }
 /* 내 정보 모두 지우기 */

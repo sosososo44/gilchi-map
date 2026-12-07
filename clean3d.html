@@ -2023,7 +2023,7 @@ async function loadWx(force) {
       const [k, n] = WX_TEST.split(','); const code = { rain: 63, snow: 73, cloudy: 3, fog: 45, storm: 95, clear: 0, partly: 2 }[k] ?? 0;
       Object.assign(wx, { code, temp: k === 'snow' ? -2 : 12, cloud: code ? 90 : 5, forceNight: n === 'night', forceDay: n === 'day' });
     } else {
-      const u = `https://api.open-meteo.com/v1/forecast?latitude=${p[1].toFixed(3)}&longitude=${p[0].toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code,is_day,cloud_cover,precipitation,wind_speed_10m,relative_humidity_2m&timezone=auto`;
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${p[1].toFixed(2)}&longitude=${p[0].toFixed(2)}&current=temperature_2m,apparent_temperature,weather_code,is_day,cloud_cover,precipitation,wind_speed_10m,relative_humidity_2m&timezone=auto`;
       const c = (await (await fetch(u)).json()).current;
       Object.assign(wx, { code: c.weather_code, temp: c.temperature_2m, feel: c.apparent_temperature, cloud: c.cloud_cover, rainMM: c.precipitation, wind: c.wind_speed_10m, hum: c.relative_humidity_2m });
     }

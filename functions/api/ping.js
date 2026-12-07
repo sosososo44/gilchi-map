@@ -1,29 +1,27 @@
-/* 친구 접속 상태·위치 주고받기 (Cloudflare Pages Functions + D1 데이터베이스)
+/* 친구 접속 상태 주고받기 (Cloudflare Pages Functions + D1 데이터베이스)
    - Cloudflare 대시보드에서 D1 데이터베이스를 만들고, Pages 프로젝트 설정 → 바인딩에 이름 "DB"로 연결해야 작동해요
    - 표는 처음 부를 때 스스로 만들어요
-   - 보안: id(친구 코드)마다 비밀 key의 해시를 저장해서, 다른 사람이 내 코드로 위치를 바꿔 쓰지 못하게 해요
-   - 위치는 "서로 친구 + 상대가 위치 공유 켬 + 상대가 접속 중 + 나도 위치를 보냄"일 때만 돌려줘요
-   - 접속 상태도 서로 친구일 때만 알려 줘요
+   - 친구 위치 공유는 2026-12-07에 없앴어요 (위치정보법 부담): 위치를 받지도, 남기지도, 돌려주지도 않아요.
+     예전에 남은 위치(lat·lng)와 위치 제공 기록(loclog)은 처음 실행될 때 모두 지워요
+   - 보안: id(친구 코드)마다 비밀 key의 해시를 저장해서, 다른 사람이 내 코드로 정보를 바꿔 쓰지 못하게 해요
+   - 접속 상태·이름·캐릭터는 서로 친구일 때만 알려 줘요
    - 친구 요청: 나를 추가했지만 나는 아직 추가하지 않은 사람을 req로 돌려줘요.
      그 사람이 내 초대 링크(iv = 내 초대 값)로 들어왔으면 auto: true → 휴대폰이 바로 수락해요 (한 번에 한 사람만)
    - 가짜 코드 대량 만들기 막기
-     · 친구 요청은 색인 있는 edges 표로 찾아요 (예전엔 요청 한 번마다 사용자 표 전체를 읽었어요 → 가짜 코드가 쌓이면 금방 한도 초과)
+     · 친구 요청은 색인 있는 edges 표로 찾아요
      · 친구가 없는 사람(light)은 서버에 저장하지 않아요, 바뀐 게 없으면 저장을 건너뛰어요
      · 새 코드는 하루 NEW_CAP(기본 2000)개까지만
-     · 환경 변수 TURNSTILE_SECRET·TURNSTILE_SITE 를 넣으면 새 코드를 만들 때 사람 확인(Cloudflare Turnstile)을 해요
+     · 환경 변수 TURNSTILE_SECRET·TURNSTILE_SITE 가 있으면 새 코드를 만들 때 사람 확인(Cloudflare Turnstile)
+   - 요금: 무료 플랜 한도를 넘으면 Cloudflare가 멈출 뿐 청구하지 않아요 (유료 플랜으로 올리지 말 것)
    - 개인정보
-     · 위치는 접속 중일 때만 남겨요: 앱을 닫거나(off) 공유를 끄면 바로 지우고, 10분 넘게 신호가 없는 위치도 지워요
      · 60일 동안 안 쓴 코드, 친구 없이 14일 지난 코드는 지워요
      · del: true 로 부르면 내 정보를 바로 다 지워요
-     · 위치 제공 기록(날짜·받은 사람 코드·위치 주인 코드, 위치 자체는 없음)은 위치정보법 때문에 6개월 남겨요
      · 초대 값은 처음 본 뒤 24시간만 자동 수락에 써요
      · 이름에서 보이지 않는 글자·꺾쇠(<>)와 사칭하기 쉬운 이름(카카오·고객센터 등)을 지워요 */
 const ON_MS = 150_000;               // 마지막 신호가 2분 30초 안이면 접속 중 (휴대폰은 30~60초마다 신호)
-const KEEP_MS = 10 * 60_000;         // 신호가 10분 없으면 위치를 지워요
 const IV_MS = 24 * 3600_000;         // 초대 값 자동 수락 기간
 const IDLE_MS = 60 * 86400_000;      // 60일 안 쓴 코드 지우기
 const LONE_MS = 14 * 86400_000;      // 친구 없이 14일 지난 코드 지우기
-const LOG_DAYS = 190;                // 위치 제공 기록 보관 (6개월 + 여유)
 const SKIP_MS = 50_000;              // 바뀐 게 없으면 50초 동안은 다시 저장하지 않아요
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: {
@@ -42,9 +40,11 @@ async function init(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS edges (a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b))`),   // a가 b를 친구로 추가함
     db.prepare(`CREATE INDEX IF NOT EXISTS edges_b ON edges (b)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS users_seen ON users (seen)`),
-    db.prepare(`CREATE INDEX IF NOT EXISTS users_loc ON users (t) WHERE lat IS NOT NULL`),
+    db.prepare(`DROP INDEX IF EXISTS users_loc`),
     db.prepare(`CREATE TABLE IF NOT EXISTS daily (d TEXT PRIMARY KEY, n INTEGER NOT NULL)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS loclog (d TEXT NOT NULL, viewer TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY (d, viewer, owner))`),
+    // 친구 위치 공유를 없앴어요 (2026-12-07): 남아 있던 위치와 위치 제공 기록을 모두 파기해요
+    db.prepare(`DROP TABLE IF EXISTS loclog`),
+    db.prepare(`UPDATE users SET lat = NULL, lng = NULL, share = 0 WHERE lat IS NOT NULL OR lng IS NOT NULL OR share != 0`),
     db.prepare(`UPDATE users SET seen = ?1 WHERE seen IS NULL`).bind(Date.now()),   // 예전 줄: 지금부터 60일 세기
   ]);
   ready = true;
@@ -109,7 +109,7 @@ export async function onRequestPost({ request, env }) {
   const name = cleanName(b.name);
   const ch = String(b.ch || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
   const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? Math.round(v * 1e5) / 1e5 : null;
-  const share = b.share && !b.off ? 1 : 0, lat = share ? num(b.lat, -90, 90) : null, lng = share && lat != null ? num(b.lng, -180, 180) : null;
+  const share = 0, lat = null, lng = null;   // 위치 공유 기능은 없앴어요: 휴대폰이 위치를 보내도 받지 않고 남기지 않아요
   const iv = ID.test(b.iv) ? b.iv : null;
   const fi = {}; if (b.fi && typeof b.fi === 'object') for (const [k, v] of Object.entries(b.fi).slice(0, 100)) if (fr.includes(k) && ID.test(v)) fi[k] = v;
   const frS = fr.join(','), fiS = JSON.stringify(fi);
@@ -144,10 +144,8 @@ export async function onRequestPost({ request, env }) {
     const gone = 'SELECT id FROM users WHERE seen < ?1 OR (seen < ?2 AND (fr IS NULL OR fr = \'\'))';
     try {
       await db.batch([
-        db.prepare('UPDATE users SET lat = NULL, lng = NULL WHERE lat IS NOT NULL AND t < ?').bind(now - KEEP_MS),
         db.prepare(`DELETE FROM edges WHERE a IN (${gone})`).bind(now - IDLE_MS, now - LONE_MS),
         db.prepare('DELETE FROM users WHERE seen < ?1 OR (seen < ?2 AND (fr IS NULL OR fr = \'\'))').bind(now - IDLE_MS, now - LONE_MS),
-        db.prepare('DELETE FROM loclog WHERE d < ?').bind(day(now - LOG_DAYS * 86400_000)),
         db.prepare('DELETE FROM daily WHERE d < ?').bind(day(now - 7 * 86400_000)),
       ]);
     } catch { }
@@ -164,19 +162,15 @@ export async function onRequestPost({ request, env }) {
     return { id: r.id, name: cleanName(r.name), ch: r.ch, auto };
   });
   if (!fr.length) return json({ now, friends: [], req });
-  const rows = (await db.prepare(`SELECT id, name, ch, t, share, lat, lng, fr FROM users WHERE id IN (${fr.map(() => '?').join(',')})`).bind(...fr).all()).results || [];
+  const rows = (await db.prepare(`SELECT id, name, ch, t, fr FROM users WHERE id IN (${fr.map(() => '?').join(',')})`).bind(...fr).all()).results || [];
   const byId = new Map(rows.map(r => [r.id, r]));
-  const iSend = lat != null;
-  const got = [];   // 내가 위치를 받은 친구 = 내 위치도 받는 친구 (서로 공유할 때만 보이니까)
   const out = fr.map(id => {
     const r = byId.get(id);
     if (!r) return { id, exists: false, on: false };
     const on = now - (r.t || 0) < ON_MS, mutual = (r.fr || '').split(',').includes(b.id);
     const o = { id, exists: true, on: on && mutual, mutual, name: mutual ? cleanName(r.name) : '', ch: mutual ? r.ch : '' };
-    if (on && mutual && r.share && iSend && r.lat != null) { o.lat = r.lat; o.lng = r.lng; got.push(id); }
     return o;
   });
-  if (got.length) { try { await db.batch(chunked(db, 'INSERT OR IGNORE INTO loclog (d, viewer, owner) VALUES ', got.map(o => [day(now), b.id, o]), 30)); } catch { } }   // 위치 제공 기록 (하루 한 줄)
-  return json({ now, friends: out, req, seeMe: got });
+  return json({ now, friends: out, req });
 }
 export const onRequestGet = () => json({ error: 'POST only' }, 405);
