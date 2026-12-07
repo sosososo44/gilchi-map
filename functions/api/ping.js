@@ -177,4 +177,4 @@ export async function onRequestPost({ request, env }) {
   if (got.length) { try { await db.batch(chunked(db, 'INSERT OR IGNORE INTO loclog (d, viewer, owner) VALUES ', got.map(o => [day(now), b.id, o]), 30)); } catch { } }   // 위치 제공 기록 (하루 한 줄)
   return json({ now, friends: out, req, seeMe: got });
 }
-export const onRequestGet = () => json({ error: 'POST only' }, 405);
+export const onRequestGet = ({ env }) => json({ error: 'POST only', vars: Object.keys(env).filter(k => /turn/i.test(k)).map(k => '[' + k + '] ' + (env[k] ? String(env[k]).length : 0)) }, 405);   // 임시: 변수 이름·길이만 (값은 안 보여요)
