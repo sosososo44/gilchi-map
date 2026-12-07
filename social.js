@@ -17,7 +17,8 @@ const rnd = (n, a) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b =>
 export function me() {
   let m = read(LS.me, null);
   if (!m?.id || !m?.key) { m = { id: rnd(8, ABC), key: rnd(32, '0123456789abcdef') }; write(LS.me, m); }
-  if (!m.iv) { m.iv = rnd(8, ABC); write(LS.me, m); }   // 초대 링크용 값
+  // 초대 링크용 값: 하루마다 새로 만들어요 (옛 링크·QR이 퍼져도 하루가 지나면 자동 수락이 안 되고, 내가 직접 수락해야 해요)
+  if (!m.iv || !(Date.now() - (m.ivt || 0) < 864e5)) { m.iv = rnd(8, ABC); m.ivt = Date.now(); write(LS.me, m); }
   return m;
 }
 export const getSet = () => ({ share: false, fx: true, name: '', ...read(LS.set, {}) });   // 위치 공유는 켠 사람만 (처음엔 꺼짐)
@@ -280,7 +281,7 @@ async function shareInvite() {
 let qrSvg = '', qrFor = '';
 function loadQrLib() {
   if (window.qrcode) return Promise.resolve();
-  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; s.integrity = 'sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz'; s.crossOrigin = 'anonymous';   // 받은 파일이 바뀌었으면(변조) 실행 안 해요 s.onload = ok; s.onerror = no; document.head.append(s); });
 }
 async function makeQr() {
   const url = inviteUrl(); if (qrFor === url && qrSvg) return;

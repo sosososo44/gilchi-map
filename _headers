@@ -1,0 +1,20 @@
+# 보안 머리글 (Cloudflare Pages가 이 파일을 읽어 모든 응답에 붙여요)
+#  - nosniff: 파일 종류를 속여 스크립트로 실행하지 못하게
+#  - Referrer-Policy: 다른 사이트로 갈 때 주소 전체(위치가 담길 수 있는 ?at=…)를 넘기지 않게
+#  - Permissions-Policy: 위치는 우리 사이트만, 카메라·마이크·결제 등은 아예 못 쓰게
+#  - frame-ancestors / X-Frame-Options: 다른 사이트가 우리 앱을 몰래 감싸서(클릭재킹) 누르게 하지 못하게
+#  - HSTS: 늘 https로만 접속
+#  - CSP: 정해 둔 곳(지도·길찾기·날씨·카카오·브이월드)에서만 스크립트를 받고 통신하게
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), serial=(), hid=()
+  X-Frame-Options: DENY
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Cross-Origin-Opener-Policy: same-origin
+
+/clean3d
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://dapi.kakao.com https://*.daumcdn.net https://*.kakao.com https://*.kakaocdn.net https://api.vworld.kr; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://*.daumcdn.net; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net https://*.daumcdn.net; connect-src 'self' data: blob: https://tiles.openfreemap.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://photon.komoot.io https://api.transitous.org https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee https://maps.mail.ru https://api.open-meteo.com https://api.vworld.kr https://cdn.jsdelivr.net https://unpkg.com https://*.kakao.com https://*.daumcdn.net https://*.kakaocdn.net https://*.daum.net; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.kakao.com https://*.daum.net; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/clean3d.html
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://dapi.kakao.com https://*.daumcdn.net https://*.kakao.com https://*.kakaocdn.net https://api.vworld.kr; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://*.daumcdn.net; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net https://*.daumcdn.net; connect-src 'self' data: blob: https://tiles.openfreemap.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://photon.komoot.io https://api.transitous.org https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee https://maps.mail.ru https://api.open-meteo.com https://api.vworld.kr https://cdn.jsdelivr.net https://unpkg.com https://*.kakao.com https://*.daumcdn.net https://*.kakaocdn.net https://*.daum.net; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.kakao.com https://*.daum.net; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests

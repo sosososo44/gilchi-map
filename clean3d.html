@@ -36,6 +36,7 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 
   /* ---------- 화면 두 가지: 처음엔 2D 지도(body), [3D 길안내 시작]을 누르면 3D(body.m3d) ---------- */
   #sky { position: absolute; inset: 0; background: #b9b6ae repeat-x; }   /* 사진 아래(땅)는 회색 */
+  body.under #sky, body.under #rvPins { display: none; }
   #map, #pad { position: absolute; inset: 0; }
   #pad { z-index: 2; }
   body:not(.m3d) #sky, body:not(.m3d) #map, body:not(.m3d) #pad, body:not(.m3d) #radar, body:not(.m3d) .only3d,
@@ -175,6 +176,19 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   .tl .p { flex: none; padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; font-weight: 800; }
   .tl .d { font-size: 12.5px; color: #5b6a86; margin-top: 3px; line-height: 1.45; }
   .tl .d em { font-style: normal; font-weight: 900; color: #e2207a; }
+  .tl .n .st { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl .d1 { margin-top: 5px; font-size: 14px; color: #17213a; line-height: 1.4; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
+  .tl .d1 em { font-style: normal; font-weight: 900; color: #e5293b; }
+  .tl .d1 em:empty { display: none; }
+  .tl .d1 b { font-weight: 800; }
+  .tl .d1 .dir { color: #3d4b66; padding-left: 7px; border-left: 1.5px solid #cfd8e6; }
+  .tl .d2 { margin-top: 2px; font-size: 12.5px; color: #8a96ad; line-height: 1.45; }
+  .tl .d2 .ff { color: inherit; }
+  .tl .off { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 14px; font-weight: 800; color: #17213a; }
+  .tl .off i { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 2px solid var(--c); background: #fff; margin-left: -1px; }
+  .tl .off span { font-size: 12px; font-weight: 700; color: #8a96ad; }
+  .tl .rt { flex: none; margin-left: auto; font-size: 11.5px; font-weight: 800; color: #e5293b; white-space: nowrap; }
+  .tl .rt:empty { display: none; }
   .tl .lastb { display: inline-block; margin-left: 3px; padding: 0 5px; border-radius: 4px; background: #e2207a; color: #fff; font-size: 10.5px; font-weight: 800; vertical-align: 1px; }
   .tl .lastb[hidden] { display: none; }
   .tl .ff { color: #8a96ad; }
@@ -236,6 +250,15 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
   #eta { position: absolute; z-index: 3; left: 0; top: 0; display: none; will-change: transform; }
   #eta.show { display: block; }
   #eta.done, .etaTag.done { background: #1a73e8; }
+  /* 갈림길 [로드뷰] 표 (누를 때만 로드뷰) */
+  #rvPins { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+  body:not(.m3d) #rvPins { display: none; }
+  .rvPin { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px 0 7px; border: 2px solid #fff; border-radius: 17px 17px 17px 4px;
+    background: #2f8fe0; color: #fff; font: 800 12.5px system-ui, 'Malgun Gothic', sans-serif; box-shadow: 0 3px 8px rgba(0,0,0,.3); pointer-events: auto; cursor: pointer; transform-origin: 0 100%; will-change: transform; }
+  .rvPin svg { width: 18px; height: 18px; fill: currentColor; }
+  .rvPin.r2 { position: static; height: 28px; width: 28px; padding: 0; justify-content: center; border-radius: 50% 50% 50% 4px; }
+  .rvPin.r2 svg { width: 15px; height: 15px; }
+  #radar .rvPin { display: none; }
 
   /* ---------- 3D 대중교통 길안내 띠 (위쪽): 지금 구간·남은 정거장·다음 구간 ---------- */
   #ride { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); top: calc(60px + var(--st)); width: min(94vw, 430px); display: none;
@@ -311,7 +334,8 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" },
+  "integrity": { "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js": "sha384-GY5FqjttLCFRt/McQbyaVdCk2O1IQtOeX8Py6NfD89BIAsIyJFRl4UgSXrk2vXAk" } }
 </script>
 </head>
 <body>
@@ -336,7 +360,7 @@ if (location.protocol === 'file:') { location.replace('https://gilchi-map.pages.
 <div id="wx"></div><button id="bNorth" title="북쪽이 위로"><svg viewBox="0 0 24 24"><path d="M12 2 16 12H8z" fill="#e8453c"/><path d="M12 22 8 12h8z" fill="#9aa0a6"/></svg></button><div id="kLegend">교통<i style="background:#3cb44b"></i>원활<i style="background:#f5a623"></i>서행<i style="background:#e02020"></i>정체</div>
 <canvas id="fx"></canvas><div id="flash"></div>
 <button id="b2d">← 지도</button>
-<div id="eta"></div><div id="ride"></div>
+<div id="eta"></div><div id="ride"></div><div id="rvPins"></div>
 <div id="radar"><div id="me"></div><div id="north">N</div></div>
 <div id="ui">
   <button id="bMenu" title="메뉴"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
@@ -437,15 +461,25 @@ big.on('load', () => { big.getSource('route')?.setData(routeFC || EMPTY); updMar
 //  - 도착지가 있으면: 도착지는 그대로, 고른 길을 다시 한눈에 보여 줘요
 let tapCloses = false, tapHint = false;
 big.getCanvasContainer().addEventListener('pointerdown', () => { tapCloses = !!$('results').innerHTML || document.activeElement?.tagName === 'INPUT'; closeResults(); }, true);
+// 빠르게 두 번 누르면(확대) 한 번 누르기로 치지 않아요: 0.3초 기다렸다가 두 번째 누름이 없을 때만
+let tapT = 0;
+big.on('dblclick', () => { clearTimeout(tapT); tapT = 0; });
 big.on('click', e => {
   if (mode !== '2d') return; if (tapCloses) { tapCloses = false; return; }
+  if (tapT) { clearTimeout(tapT); tapT = 0; return; }   // 0.3초 안에 두 번째 누름 = 확대 (지도가 알아서 확대해요)
+  tapT = setTimeout(() => { tapT = 0; onTap(e); }, 300);
+});
+function onTap(e) {
+  if (mode !== '2d') return;
+  // 이미 찍어 둔 곳(정보 창)이 있으면: 다른 곳을 누르면 그 표시만 지워요
+  if (!dest && infoAt) { closeInfo(); return; }
   if (dest) {
     if (trip) fitTrip(400); else if (trips?.length && tmode === 'transit') { openTP(); renderTP(); } else fitRoute(400);
     if (!tapHint) { tapHint = true; toast('도착지를 바꾸려면 위 검색칸의 × 를 눌러 주세요', 2600); }
     return;
   }
   showInfo(e);
-});
+}
 
 const mk = {};
 function marker(k, ll, make) {
@@ -581,7 +615,7 @@ function zoomFor(L) { return Math.log2(H() / 2 / Math.tan(rad(fov / 2)) * 400750
 function setFov() { fov = Math.max(56, Math.min(75, 2 * deg(Math.atan(Math.tan(rad(35)) * innerHeight / innerWidth)))); map?.setVerticalFieldOfView(fov); }
 function camOpts() {
   const P = cam.p, D = cam.dNow, s = Math.sin(rad(P)), c = Math.cos(rad(P));
-  const cpos = offsetLL(focus(), cam.yaw + 180, D * s), alt = TH + D * c;
+  const cpos = offsetLL(focus(), cam.yaw + 180, D * s), alt = TH + (window.__heroY || 0) + D * c;   // 육교·다리·차 안이면 그만큼 위
   const L = Math.max(D, 7);
   return { center: offsetLL(cpos, cam.yaw, L * s), elevation: alt - L * c, zoom: zoomFor(L), pitch: P, bearing: cam.yaw };
 }
@@ -596,6 +630,7 @@ function camLimit() {   // 나와 카메라 사이에 건물이 있으면 카메
 }
 
 /* ---------------- 경로 ---------------- */
+const curAlong = () => along;   // 3D 모듈용 (city3d.js엔 같은 이름 도우미 함수 along이 있어요)
 function pointAt(d) {
   const c = route.coords, cum = route.cum; d = Math.max(0, Math.min(route.total, d));
   let lo = 0, hi = c.length - 2;
@@ -644,7 +679,7 @@ async function findRoute() {
     eta.shown = null; eta.t0 = performance.now(); eta.a0 = along;
     if (mode === '2d') { const wait = Math.max(0, 1600 - (performance.now() - pickT)); setTimeout(() => seq === routeSeq && mode === '2d' && fitRoute(), wait); }
     else { hero.h = bearing(pointAt(along), pointAt(along + 15)); }
-    updEta(); prefetch3d();
+    updEta(); prefetch3d(); rvMarks2d();
   } catch {
     if (seq !== routeSeq) return;
     setCard('길을 못 찾았어요', '잠시 뒤 다시 해 보세요');
@@ -653,7 +688,7 @@ async function findRoute() {
 function clearRoute() {
   route = null; routeFC = null; routeSeq++; along = 0; stopSim();
   big.getSource('route')?.setData(EMPTY); map?.getSource('route')?.setData(EMPTY);
-  $('bSim').disabled = true; updEta();
+  $('bSim').disabled = true; updEta(); rvMarks2d();
 }
 
 /* ---------------- 남은 시간: 타이머처럼 1초마다 줄어들고, 실제 걷는 속도로 계속 고쳐요 ---------------- */
@@ -689,17 +724,23 @@ function updEta() {
   if (!done) arrived = false;
   const nxR = L && trip.legs[jLeg + 1];
   const goalName = !L ? dest?.name || '' : riding ? L.to + '에서 내리기' : nxR && !nxR.walk ? `${nxR.from} (${nxR.name} 타는 곳)` : dest?.name || '';
+  if (L && follow && !sim && mode === '3d' && gps && now - (updEta.autoT || 0) > 3000) { updEta.autoT = now; autoLeg(); if (route.leg !== L) return; }
+  // 대중교통: 큰 숫자 = 목적지까지 남은 시간 (지금 구간 + 다음 구간들 시간표 시간, 시간표 도착보다 이르진 않게), 작은 글자 = 다음 목표
+  let total = eta.shown;
+  if (L && !lastLeg) {
+    const later = trip.legs.slice(jLeg + 1).reduce((a, g) => a + (new Date(g.end) - new Date(g.start)) / 1000, 0);
+    total = Math.max(eta.shown + later, (new Date(trip.end) - Date.now()) / 1000);
+  }
   etaHTML = done ? '도착!<small>' + esc(goalName) + '</small>'
+    : L && !lastLeg ? `${fmtMin(total)}<small>${clock(total)} 도착 · 다음: ${esc(goalName)} ${fmtM(left)}</small>`
     : `${fmtMin(eta.shown)}<small>${fmtM(left)} · ${clock(eta.shown)} 도착</small>`;
   const e3 = $('eta'); if (e3.innerHTML !== etaHTML) e3.innerHTML = etaHTML; e3.classList.toggle('done', done);
   // 2D 지도: 남은 길의 가운데쯤에 붙여요
   marker('eta', pointAt(along + left / 2), () => new maplibregl.Marker({ element: div('etaTag'), anchor: 'bottom', offset: [0, -8] }));
   const t2 = mk.eta.getElement(); if (t2.innerHTML !== etaHTML) t2.innerHTML = etaHTML; t2.classList.toggle('done', done);
   setCard(done ? '도착했어요' : '약 ' + fmtMin(target), `${fmtM(left)} · ${clock(target)} 도착${dest?.name ? ' · ' + dest.name : ''}`);
-  // 3D로 실제 걷는 중: 갈림길 35m 앞에서 그 갈림길 실제 사진(카카오 로드뷰)을 한 번 보여 줘요
+  // 3D로 실제 걷는 중 (로드뷰는 저절로 뜨지 않아요: 갈림길마다 떠 있는 [로드뷰] 표를 누를 때만)
   if (mode === '3d' && follow && !done) {
-    const nx = route.steps.find(s => s.along > along + 2 && s.type !== 'depart' && s.type !== 'arrive' && s.mod && s.mod !== 'straight');
-    if (nx && nx.along - along < 35 && !rvAuto.has(nx)) { rvAuto.add(nx); openRv(nx); }
     // 길에서 많이 벗어나면 지금 자리에서 다시 찾아요
     const pr = project(hero.pos);
     if (!trip && pr.off > 45 && now - rerouteT > 20000) { rerouteT = now; start = null; toast('길을 벗어나서 다시 찾았어요'); findRoute(); }   // 대중교통 길은 다시 찾지 않아요
@@ -720,6 +761,53 @@ function placeEta() {   // 3D: 내 앞 분홍 길 위 (화면에 보일 때만)
   if (!pt) return el.classList.remove('show');
   el.classList.add('show');
   el.style.transform = `translate(${Math.round(pt.x - el.offsetWidth / 2)}px,${Math.round(pt.y - el.offsetHeight - 10)}px)`;
+}
+
+/* 꺾는 곳 찾기 (안내 정보가 없는 대중교통 걷기 구간용): 선이 35° 넘게 꺾이는 점 */
+function geoTurns(c, cum) {
+  const out = [], total = cum[cum.length - 1];
+  const at = d => { let i = 0; while (i < cum.length - 2 && cum[i + 1] < d) i++; const s = cum[i + 1] - cum[i], t = s ? (d - cum[i]) / s : 0; return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t]; };
+  for (let i = 1; i < c.length - 1; i++) {
+    const d = cum[i]; if (d < 8 || total - d < 8 || (out.length && d - out.at(-1).along < 12)) continue;
+    const a = angDiff(bearing(at(d - 8), c[i]), bearing(c[i], at(d + 8))), A = Math.abs(a);
+    if (A < 35) continue;
+    const side = a > 0 ? 'right' : 'left';
+    out.push({ along: d, type: 'turn', mod: A > 140 ? 'sharp ' + side : A < 60 ? 'slight ' + side : side, name: '' });
+  }
+  return out;
+}
+/* 갈림길 [로드뷰] 표: 3D에선 화면 위 단추(길 위 위치에 맞춰 움직여요), 2D에선 지도 표. 누를 때만 로드뷰를 열어요 */
+const RV_ICON = '<svg viewBox="0 0 24 24"><path d="M9 4h6l1.5 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.5zm3 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/></svg>';
+const turnSteps = () => route ? route.steps.filter(s => s.type !== 'depart' && s.type !== 'arrive' && s.mod && s.mod !== 'straight') : [];
+const rvPins = new Map();   // step → 단추
+function placeRvPins() {
+  const box = $('rvPins'); if (!box) return;
+  const want = new Set();
+  if (route && map && mode === '3d') {
+    const eye = offsetLL(focus(), cam.yaw + 180, cam.dNow * Math.sin(rad(cam.p)));
+    for (const s of turnSteps()) {
+      if (s.along < along - 5 || s.along > along + 350) continue;
+      const p = pointAt(s.along);
+      if (Math.abs(angDiff(cam.yaw, bearing(eye, p))) > 60) continue;
+      const q = map.project(p); if (q.y < 70 || q.y > innerHeight - 30 || q.x < 20 || q.x > innerWidth - 20) continue;
+      want.add(s);
+      let b = rvPins.get(s);
+      if (!b) { b = document.createElement('button'); b.className = 'rvPin'; b.innerHTML = RV_ICON + '<span>로드뷰</span>'; b.onclick = e => { e.stopPropagation(); openRv(s); }; box.appendChild(b); rvPins.set(s, b); }
+      const near = dist(hero.pos, p), k = Math.max(0.7, Math.min(1, 60 / Math.max(1, near)));
+      b.style.transform = `translate(${Math.round(q.x - 30)}px,${Math.round(q.y - 52 * k)}px) scale(${k.toFixed(2)})`;
+    }
+  }
+  for (const [s, b] of rvPins) if (!want.has(s)) { b.remove(); rvPins.delete(s); }
+}
+let rv2d = [];
+function rvMarks2d() {   // 2D: 걷는 길의 꺾는 곳마다 작은 카메라 표
+  for (const m of rv2d) m.remove(); rv2d = [];
+  if (!route || (tmode === 'transit' && trip)) return;
+  for (const s of turnSteps()) {
+    const el = document.createElement('button'); el.className = 'rvPin r2'; el.innerHTML = RV_ICON; el.title = '이 갈림길 로드뷰';
+    el.addEventListener('click', e => { e.stopPropagation(); openRv(s); });
+    rv2d.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(pointAt(s.along)).addTo(big));
+  }
 }
 
 /* ---------------- 로드뷰: 갈림길의 실제 사진 (카카오맵 API, 키는 gilchi-map.pages.dev 전용) ---------------- */
@@ -919,7 +1007,8 @@ async function showInfo(e) {
         { location: new kakao.maps.LatLng(infoAt[1], infoAt[0]), radius: 150, sort: kakao.maps.services.SortBy.DISTANCE, size: 5 }));
       const p = ps.find(x => +x.distance < 120);
       if (seq !== infoSeq || !p) return;
-      o.name = p.place_name; o.cat = p.category_name?.split(' > ').slice(-2).join(' · ') || o.cat; o.phone = p.phone; o.url = p.place_url;
+      o.name = p.place_name; o.cat = p.category_name?.split(' > ').slice(-2).join(' · ') || o.cat;
+      o.phone = /^[0-9+\-() ]{3,20}$/.test(p.phone || '') ? p.phone : ''; o.url = /^https:\/\/[a-z0-9.-]*kakao\.com\//i.test(p.place_url || '') ? p.place_url : '';
       o.addr = p.road_address_name || p.address_name || o.addr; infoAt = [+p.x, +p.y]; paint();
     }
   } catch {
@@ -1095,6 +1184,18 @@ function tick(now) {
     goal = cam.yaw + deg(Math.atan2(ix, iy)); hero.spd = WALK * (keys.shift ? 3 : 1);
     const np = offsetLL(hero.pos, hero.h, hero.spd * dt);
     if (!bldAtPt(np) || bldAtPt(hero.pos)) hero.pos = np;
+  } else if (follow && route?.leg && !route.leg.walk) {
+    // 버스·지하철 안: 목표 위치(GPS를 길 위로 옮긴 곳, 지하철은 시간표 위치 중 더 앞쪽)를 정하고
+    // 속도를 부드럽게 올리고 내려서 따라가요 → 뚝뚝 끊기거나 순간이동하지 않아요 (예전엔 GPS와 시간표가 서로 끌어당겨 앞뒤로 튀었어요)
+    let want = along;
+    if (gps && Date.now() - gpsT < 15000) { const pr = project(gps); if (pr.off < 150) want = pr.along; }
+    const tb = timeAlong(); if (tb != null) want = Math.max(want, tb);
+    want = Math.max(along, Math.min(route.total, want));   // 타는 중엔 뒤로 가지 않아요
+    const gap = want - along, vWant = gap > 400 ? 60 : Math.min(35, gap * 0.4);
+    rideV += (vWant - rideV) * (1 - Math.exp(-dtR * 1.5));
+    along = Math.min(route.total, along + Math.max(0, rideV) * dtR);
+    hero.pos = pointAt(along); hero.spd = 0;
+    if (rideV > 0.3) goal = bearing(pointAt(along), pointAt(along + 10));
   } else if (follow && gps) {   // 실제로 걸으면 나도 따라 걸어요. 길 가까이면 길 위로 붙여서 옆으로 흔들리지 않게
     let tgt = gps;
     if (route) { const pr = project(gps); if (pr.off < 25) tgt = pointAt(pr.along); }
@@ -1108,12 +1209,12 @@ function tick(now) {
     hero.h = angleLerp(hero.h, goal, 1 - Math.exp(-dt * 8));
     if (now - lastOrbit > 2500) cam.yaw = angleLerp(cam.yaw, hero.h, 1 - Math.exp(-dt * (sim ? 2.5 : 1)));
   }
-  if (route && !sim && (follow || ix || iy)) { const pr = project(hero.pos); if (pr.off < 40) along = route.leg?.rail ? Math.max(along, pr.along) : pr.along; }
+  if (route && !sim && (follow || ix || iy) && !(follow && route.leg && !route.leg.walk)) { const pr = project(hero.pos); if (pr.off < 40) along = pr.along; }
   const want = camLimit();
   cam.dNow = want < cam.dNow ? want : cam.dNow + (want - cam.dNow) * (1 - Math.exp(-dt * 3));
   map.jumpTo(camOpts());
   drawSky();
-  placeEta();
+  placeEta(); placeRvPins();
   if (now - miniT > 120 && !$('radar').classList.contains('hide')) { miniT = now; big.jumpTo({ center: focus(), bearing: cam.yaw, zoom: 16.4 }); }
   $('me').style.transform = `rotate(${hero.h - cam.yaw}deg)`;
   $('north').style.transform = `rotate(${-cam.yaw}deg) translateY(-48px) rotate(${cam.yaw}deg)`;
@@ -1122,7 +1223,6 @@ function tick(now) {
     // 3D 지도의 도착 깃발: 멀면 지평선 근처 엉뚱한 곳에 그려져서, 400m 안일 때만 보여요
     if (mk.dest3 && dest) mk.dest3.getElement().style.visibility = dist(hero.pos, [dest.lng, dest.lat]) < 400 ? '' : 'hidden';
     for (const k of ['stA3', 'stB3']) if (mk[k]?._map) mk[k].getElement().style.visibility = dist(hero.pos, mk[k].getLngLat().toArray()) < 500 ? '' : 'hidden';
-    if (route?.leg?.rail && follow && !sim) railByTime();
   }
 }
 function streetName() {
@@ -1267,7 +1367,7 @@ if (at) requestAnimationFrame(enter3d);   // ?at=위도,경도 로 열면 바로
 for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => setTmode(b.dataset.m);
 function setTmode(m) {
   if (tmode === m) return;
-  tmode = m;
+  tmode = m; closeRv();   // 걷기 길의 로드뷰가 대중교통 목록 위에 남지 않게
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.m === m);
   if (m === 'walk') { trip = null; trips = null; $('tSum').innerHTML = ''; closeTP(); drawTrip(null); rideUI(); stopMarks3d(); }
   findRoute();
@@ -1310,10 +1410,12 @@ function busColor(n) {
   if (/^\d{2}$/.test(n)) return '#F2B70A';                // 순환
   return '#53B332';                                       // 마을버스 등
 }
+// 밖에서 받은 노선 색은 '#'+16진수 6자리일 때만 써요 (이상한 글자가 화면 HTML에 섞여 들어가지 않게)
+const hexColor = c => /^[0-9a-f]{6}$/i.test(c || '') ? '#' + c : null;
 function legInfo(l) {
   if (l.mode === 'WALK') return { walk: true, name: '도보', color: '#9aa0a6' };
-  if (isRail(l)) { const n = lineName(l); return { name: n, color: LINE_COLOR[n] || (l.routeColor ? '#' + l.routeColor : '#555'), rail: true }; }
-  const n = (l.routeShortName || '버스').trim(); return { name: n + (/^\d/.test(n) ? '번' : ''), color: l.routeColor ? '#' + l.routeColor : busColor(n), bus: true };
+  if (isRail(l)) { const n = lineName(l); return { name: n, color: LINE_COLOR[n] || hexColor(l.routeColor) || '#555', rail: true }; }
+  const n = (l.routeShortName || '버스').trim().slice(0, 20); return { name: n + (/^\d/.test(n) ? '번' : ''), color: hexColor(l.routeColor) || busColor(n), bus: true };
 }
 const hhmm = iso => { const d = new Date(iso); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const shortStop = s => (s || '').replace(/\(.*?\)/g, '').trim() || s;
@@ -1324,6 +1426,12 @@ const TICON = {
   rail: '<svg viewBox="0 0 24 24"><path d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4zM6 6v5h12V6zm1.5 8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   walk: '<svg viewBox="0 0 24 24"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6z"/></svg>' };
 const hm = d => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+// 몇 분 뒤에 떠나는지 (네이버 지도의 빨간 "3분"처럼). 3시간보다 멀면 안 써요
+function leftTxt(iso) {
+  const m = Math.round((new Date(iso) - Date.now()) / 60000);
+  return m < -1 ? '떠났어요' : m <= 0 ? '곧 도착' : m < 180 ? `${m}분 후` : '';
+}
+setInterval(() => { for (const el of document.querySelectorAll('.lft[data-t]')) { const t = leftTxt(el.dataset.t); if (el.textContent !== t) el.textContent = t; } }, 15000);
 const ampm = d => { const h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const day0 = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const dayGap = d => Math.round((day0(d) - day0(new Date())) / 864e5);
@@ -1334,14 +1442,17 @@ const durTxt = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 
 const josa = w => { const c = w.charCodeAt(w.length - 1); if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 ? '은' : '는'; return /[2459]$/i.test(w) ? '는' : '은'; };
 let tpFilter = 'all', tpFirst = false;
 
-async function findTransit() {
+async function findTransit(keepKey) {   // keepKey: 다시 받을 때 전에 고른 길(노선@타는 곳)을 그대로 다시 골라요
   const o = originLL();
   if (!o) { setCard('출발지를 정해 주세요', '출발 칸에 검색하거나 ◎ 내 위치 버튼을 눌러 주세요'); locate(); return; }
   const seq = ++trSeq, at = tq.t || new Date();
-  trips = null; trip = null; tpFirst = false; $('tSum').innerHTML = '';
-  clearRoute(); drawTrip(null);
-  setCard('대중교통 찾는 중…', dest.name || '');
-  openTP(); renderTP('찾는 중…');
+  const quiet = !!keepKey;   // 새로 고침: 화면을 비우지 않고 조용히 받아요
+  if (!quiet) {
+    trips = null; trip = null; tpFirst = false; $('tSum').innerHTML = '';
+    clearRoute(); drawTrip(null);
+    setCard('대중교통 찾는 중…', dest.name || '');
+    openTP(); renderTP('찾는 중…');
+  }
   try {
     const url = `https://api.transitous.org/api/v5/plan?fromPlace=${o[1]},${o[0]}&toPlace=${dest.lat},${dest.lng}&numItineraries=8&maxPreTransitTime=1200&maxPostTransitTime=1200`
       + `&time=${encodeURIComponent(at.toISOString())}${tq.arrive ? '&arriveBy=true' : ''}`;
@@ -1361,6 +1472,8 @@ async function findTransit() {
       list.push({ legs, min: Math.round(it.duration / 60), start: it.startTime, end: it.endTime, transfers: rides.length - 1, kind,
         walkMin: legs.filter(l => l.walk).reduce((a, l) => a + l.min, 0), board: rides[0].from, boardLL: rides[0].fromLL, dep: rides[0].start });
     }
+    try { await snapRails(list); } catch (e) { console.warn(e); }   // 지하철 구간을 실제 선로 모양으로
+    if (seq !== trSeq || tmode !== 'transit') return;
     // 막차가 끊긴 길 빼기: 지금(고른 시간) 탈 수 없어서 다음 날 첫차를 기다려야 하는 길
     let endMsg = '';
     if (!tq.arrive && list.length) {
@@ -1383,6 +1496,17 @@ async function findTransit() {
       const a = list.find(t => !t.label && t.transfers === minT && minT < list[0].transfers); if (a) a.label = '최소환승';
       const b = list.find(t => !t.label && t.walkMin === minW && minW < list[0].walkMin); if (b) b.label = '최소도보';
     }
+    if (quiet) {   // 새로 고침: 같은 길이 있으면 새 시간으로 바꿔 끼우고, 없으면 전 결과를 그대로 둬요
+      const keyOf = t => t.legs.filter(l => !l.walk).map(l => l.name + '@' + l.from).join('>');
+      if (!list.length) return;
+      const k = keepKey === true ? -1 : list.findIndex(t => keyOf(t) === keepKey);
+      if (trip && k < 0) return;
+      trips = list;
+      if (k >= 0) { const j = jLeg; selectTrip(k, false, true); if (mode === '3d') setLeg(Math.min(j, trip.legs.length - 1), 'init'); }
+      if (document.body.classList.contains('tp')) renderTP();
+      if (endMsg) toast(endMsg, 3500);
+      return;
+    }
     trips = list; tpFilter = 'all';
     if (!trips.length) {
       setCard('대중교통 없음', '도보 탭을 눌러 걸어가는 길을 보세요');
@@ -1392,10 +1516,55 @@ async function findTransit() {
     renderTP();
     if (endMsg) toast(endMsg, 3500);
   } catch (e) {
-    if (seq !== trSeq) return;
+    if (seq !== trSeq || quiet) return;
     console.error(e);
     setCard('대중교통을 못 불러왔어요', '잠시 뒤 다시 해 보세요');
     renderTP('대중교통을 못 불러왔어요.<br>잠시 뒤 다시 해 보세요.');
+  }
+}
+
+/* ---- 지하철 길: 시간표 자료엔 역과 역을 곧은 줄로만 이은 경우가 많아요 → 노선도(data/subway.json)의 실제 선로를 따라가게 ---- */
+let subwayP = null;
+const loadSubway = () => subwayP ||= fetch('data/subway.json').then(r => r.json()).catch(() => { subwayP = null; return null; });
+const railGraphs = new Map();
+function railGraph(D, name) {
+  if (railGraphs.has(name)) return railGraphs.get(name);
+  const pts = [], adj = [], idx = new Map(), key = p => p[0].toFixed(5) + ',' + p[1].toFixed(5);
+  const node = p => { const k = key(p); let i = idx.get(k); if (i == null) { i = pts.length; idx.set(k, i); pts.push(p); adj.push([]); } return i; };
+  const link = (a, b) => { if (a === b) return; const d = dist(pts[a], pts[b]); adj[a].push([b, d]); adj[b].push([a, d]); };
+  const ends = [];
+  for (const f of D.features) {
+    if (f.properties.name !== name) continue;
+    const g = f.geometry, parts = g.type === 'LineString' ? [g.coordinates] : g.coordinates;
+    for (const part of parts) { let prev = -1; for (const p of part) { const i = node(p); if (prev >= 0) link(prev, i); prev = i; } ends.push(node(part[0]), prev); }
+  }
+  // 조각 끝이 다른 조각 가까이(40m) 있으면 이어 줘요
+  for (const e of ends) for (let i = 0; i < pts.length; i++) if (i !== e && !adj[e].some(([j]) => j === i) && dist(pts[e], pts[i]) < 40) link(e, i);
+  const G = pts.length ? { pts, adj } : null; railGraphs.set(name, G); return G;
+}
+function railPath(G, a, b) {   // 가까운 점 → 가까운 점, 다익스트라
+  let ia = -1, ib = -1, da = 400, db = 400;
+  G.pts.forEach((p, i) => { const x = dist(p, a), y = dist(p, b); if (x < da) { da = x; ia = i; } if (y < db) { db = y; ib = i; } });
+  if (ia < 0 || ib < 0) return null;
+  const D = new Float64Array(G.pts.length).fill(Infinity), prev = new Int32Array(G.pts.length).fill(-1), heap = [[0, ia]]; D[ia] = 0;
+  while (heap.length) {
+    let m = 0; for (let k = 1; k < heap.length; k++) if (heap[k][0] < heap[m][0]) m = k;   // 노선 하나라 점이 적어서 단순하게
+    const [d, u] = heap.splice(m, 1)[0]; if (d > D[u]) continue; if (u === ib) break;
+    for (const [v, w] of G.adj[u]) if (d + w < D[v]) { D[v] = d + w; prev[v] = u; heap.push([D[v], v]); }
+  }
+  if (!isFinite(D[ib])) return null;
+  const out = []; for (let u = ib; u >= 0; u = prev[u]) out.push(G.pts[u]);
+  return { pts: out.reverse(), len: D[ib] };
+}
+async function snapRails(list) {
+  const legs = list.flatMap(t => t.legs).filter(l => l.rail && l.coords.length <= (l.inter?.length || 0) * 3 + 4);
+  if (!legs.length) return;
+  const D = await loadSubway(); if (!D) return;
+  for (const l of legs) {
+    const G = railGraph(D, l.name); if (!G) continue;
+    const a = l.coords[0], b = l.coords.at(-1), r = railPath(G, a, b);
+    if (!r || r.len > dist(a, b) * 2.5 + 500) continue;
+    l.coords = [a, ...r.pts, b]; l.snapped = true;
   }
 }
 
@@ -1428,8 +1597,11 @@ function stepsHTML(t, i, full) {   // full = 모든 구간 (지도에서), 아�
   show.forEach(([l, k], n) => {
     const walkBefore = n > 0 ? t.legs.slice(rides[n - 1][1] + 1, k).filter(x => x.walk).reduce((a, x) => a + x.min, 0) : 0;
     if (walkBefore >= 1) h += `<div class="s walk"><div class="wk">걸어서 ${walkBefore}분 갈아타기</div></div>`;
-    h += `<div class="s" style="--c:${l.color}"><div class="n"><span class="p" style="background:${l.color}">${l.rail ? '🚇' : '🚌'} ${esc(l.name)}</span>${esc(l.from)}</div>
-      <div class="d"><em>${hm(new Date(l.start))}</em> 출발${l.head ? ' · ' + esc(l.head) + '행' : ''} · ${l.stops}정거장 · ${esc(l.to)}에서 내려요<span class="lastb" hidden>막차</span><br><span class="ff" data-k="${esc(legKey(l))}" data-i="${i}" data-n="${k}">첫차·막차 확인 중…</span></div></div>`;
+    // 네이버 지도처럼 줄을 나눠요: ① 노선 + 타는 곳  ② 몇 분 후(빨강) · 출발 시각 | 방향  ③ 정거장 수·첫차·막차  ④ ○ 내리는 곳
+    h += `<div class="s" style="--c:${l.color}"><div class="n"><span class="p" style="background:${l.color}">${l.rail ? '🚇' : '🚌'} ${esc(l.name)}</span><span class="st">${esc(l.from)}</span><span class="rt" data-st="${esc(l.from)}" data-ln="${esc(l.name)}" data-hd="${esc(l.head)}"></span></div>
+      <div class="d1"><em class="lft" data-t="${esc(l.start)}">${leftTxt(l.start)}</em><b>${hm(new Date(l.start))}</b> 출발${l.head ? `<span class="dir">${esc(l.head)}행</span>` : ''}<span class="lastb" hidden>막차</span></div>
+      <div class="d2">${l.stops}${l.rail ? '개 역' : '정거장'} 이동 · <span class="ff" data-k="${esc(legKey(l))}" data-i="${i}" data-n="${k}">첫차·막차 확인 중…</span></div>
+      <div class="off"><i></i>${esc(l.to)} <span>하차</span></div></div>`;
   });
   if (!full && rides.length > 2) {
     const rest = rides.slice(2).map(([l]) => `<span class="p" style="background:${l.color}">${esc(l.name)}</span>`).join('');
@@ -1463,7 +1635,7 @@ function renderTP(msg) {
           .map(([k, n, c]) => `<button class="flt${tpFilter === k ? ' on' : ''}" data-f="${k}" ${k !== 'all' && !c ? 'disabled' : ''}>${n} ${c}</button>`).join('')}</div></div>
     <div class="ls">${msg ? `<div class="msg">${msg}</div>` : show.length ? show.map(([t, i]) => cardHTML(t, i)).join('') : '<div class="msg">이 종류의 길은 없어요</div>'}</div>`;
   el.querySelector('.ls').scrollTop = 0;
-  watchFF();
+  watchFF(); fillRT($("tp"));
 }
 $('tp').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -1527,7 +1699,7 @@ async function svcTimes(l) {
 function fillFF(el, r) {
   el.textContent = !r ? '' : [r.first && '첫차 ' + hm(r.first), r.last && '막차 ' + hm(r.last)].filter(Boolean).join(' · ');
   const l = trips?.[+el.dataset.i]?.legs[+el.dataset.n];
-  const badge = el.parentElement.querySelector('.lastb');
+  const badge = el.closest('.s')?.querySelector('.lastb');
   if (badge && l && r?.last) badge.hidden = Math.abs(new Date(l.start) - r.last) > 60e3;
 }
 function paintFF(k, r) {
@@ -1553,6 +1725,40 @@ function watchFF() {
   for (const el of $('tp').querySelectorAll('.ff')) ffObs.observe(el);
 }
 
+/* ---- 지하철 실시간 도착 (서버 /api/arrival 이 서울시 실시간 자료를 대신 받아요. 키가 없으면 조용히 안 보여요) ---- */
+const SUBWAY_ID = { '1호선': '1001', '2호선': '1002', '3호선': '1003', '4호선': '1004', '5호선': '1005', '6호선': '1006', '7호선': '1007', '8호선': '1008', '9호선': '1009',
+  '경의중앙선': '1063', '공항철도': '1065', '경춘선': '1067', '수인분당선': '1075', '신분당선': '1077', '경강선': '1081', '우이신설선': '1092', '서해선': '1093', '신림선': '1094', 'GTX-A': '1032' };
+const rtCache = new Map(); let rtOff = false;
+async function arrivals(st) {
+  const c = rtCache.get(st); if (c && Date.now() - c.t < 25000) return c.p;
+  const p = fetch('/api/arrival?st=' + encodeURIComponent(st)).then(r => r.json()).then(j => { if (j.error === 'no-key') rtOff = true; return j.list || null; }).catch(() => null);
+  rtCache.set(st, { t: Date.now(), p }); return p;
+}
+async function fillRT(root = document) {
+  if (rtOff) return;
+  for (const el of root.querySelectorAll('.rt[data-st]')) {
+    const id = SUBWAY_ID[el.dataset.ln]; if (!id) continue;
+    const list = await arrivals(el.dataset.st); if (!list) continue;
+    const hd = el.dataset.hd.replace(/행$/, '');
+    const mine = list.filter(a => a.line === id).sort((a, b) => a.sec - b.sec);
+    const a = mine.find(a => hd && (a.to?.includes(hd) || a.name?.includes(hd))) || null;
+    el.textContent = !a ? '' : a.sec > 0 ? `실시간 ${Math.max(1, Math.round(a.sec / 60))}분 후` : `실시간 ${a.msg || ''}`;
+  }
+}
+setInterval(() => { if (document.body.classList.contains('tp') || trip) fillRT(); }, 30000);
+
+/* ---- 앱을 나갔다가 다시 들어오면 대중교통 시간을 새로 받아요 (고른 길은 같은 노선으로 다시 골라요) ---- */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (!hiddenAt || Date.now() - hiddenAt < 60000) return;   // 1분 안에 돌아오면 그대로
+  hiddenAt = 0;
+  if (tmode === 'transit' && dest && !tq.t && trips) {
+    const keep = trip ? trip.legs.filter(l => !l.walk).map(l => l.name + '@' + l.from).join('>') : null;
+    findTransit(keep || true).then(() => toast('대중교통 시간을 새로 받았어요', 2000));
+  }
+});
+
 /* ---- 고른 길: 지도에 그리고, 아래 카드에 짧게 ---- */
 function sumHTML() {
   if (!trip) { $('tSum').innerHTML = trips?.length && tmode === 'transit' ? '<div class="sub"><span>대중교통 ' + trips.length + '가지를 찾았어요</span><button data-list="1">목록 보기</button></div>' : ''; return; }
@@ -1560,10 +1766,18 @@ function sumHTML() {
   $('tSum').innerHTML = barHTML(trip) + `<div class="tl">${stepsHTML(trip, tripSel, true)}</div>`
     + `<div class="sub"><span>${esc(trip.board)}에서 ${esc(r.name)} ${hm(new Date(r.start))} 출발${ff?.last ? ' · 막차 ' + hm(ff.last) : ''}</span><button data-list="1">다른 길 보기</button></div>`;
   for (const [k, v] of ffCache) if (v) for (const el of $('tSum').querySelectorAll(`.ff[data-k="${CSS.escape(k)}"]`)) fillFF(el, v);
+  fillRT($("tSum"));
 }
 $('tSum').addEventListener('click', e => { if (e.target.closest('[data-list]')) { if (history.state?.tpMap) history.back(); else { openTP(); renderTP(); } } });
-function selectTrip(i, first) {
+function selectTrip(i, first, keepView) {
   tripSel = i; trip = trips[i];
+  if (keepView) {   // 시간만 새로 받음: 화면(지도 위치·3D 구간)은 그대로
+    const s = new Date(trip.start), e = new Date(trip.end);
+    setCard(`${durTxt(trip.min)} · ${hm(e)} 도착`, `${hm(s)} 출발 · 환승 ${trip.transfers}회 · 도보 ${trip.walkMin}분`, '3D 길안내');
+    sumHTML(); for (const l of trip.legs) if (!l.walk) wantFF(l);
+    drawTrip(trip); if (mode !== '3d') { setLeg(0, 'init'); big.getSource('route')?.setData(EMPTY); }
+    return;
+  }
   const s = new Date(trip.start), e = new Date(trip.end);
   setCard(`${durTxt(trip.min)} · ${day0(e) > day0(new Date()) ? dayName(e) + ' ' : ''}${hm(e)} 도착`, `${hm(s)} 출발 · 환승 ${trip.transfers}회 · 도보 ${trip.walkMin}분`, '3D 길안내');
   $('b3d').classList.remove('soft');
@@ -1619,15 +1833,36 @@ function setLeg(k, how) {   // how: 'init'(처음) | 'auto'(앞 구간을 다 �
   k = Math.max(0, Math.min(trip.legs.length - 1, k)); jLeg = k;
   const l = trip.legs[k], c = l.coords.length > 1 ? l.coords : [l.coords[0], l.coords[0]];
   const cum = [0]; for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + dist(c[i - 1], c[i]));
-  route = { coords: c, cum, total: cum[cum.length - 1], steps: [], leg: l, color: l.walk ? null : l.color };
+  route = { coords: c, cum, total: cum[cum.length - 1], steps: l.walk ? geoTurns(c, cum) : [], leg: l, color: l.walk ? null : l.color };
   if (how === 'auto' || (how === 'user' && !follow)) { along = 0; if (mode === '3d') hero.pos = c[0].slice(); }
   else { const pr = project(hero.pos); along = mode === '3d' && pr.off < 60 ? pr.along : 0; }
-  eta.shown = null; arrived = false; legWarn = 0;
+  eta.shown = null; arrived = false; legWarn = 0; rideV = 0;
+  { const want = l.walk ? 4.6 : l.rail ? 15 : 10;   // 타는 동안은 카메라를 뒤로 빼서 차(열차)와 안에 탄 내가 같이 보여요
+    if (l.walk ? cam.d > 8 : cam.d < want) cam.d = want; }
   routeFC = { type: 'Feature', geometry: { type: 'LineString', coordinates: c } };
   map?.getSource('route')?.setData(routeFC); $('bSim').disabled = false;
   legStops = l.walk ? null : [{ name: l.from, ll: c[0], t: l.start }, ...(l.inter || []), { name: l.to, ll: c[c.length - 1], t: l.end }].map(s => ({ ...s, along: project(s.ll).along }));
   if (mode === '3d' && how !== 'init') { hero.h = bearing(pointAt(along), pointAt(along + 15)); lastOrbit = -1e9; }
   stopMarks3d(); rideUI();
+}
+// 내 위치(GPS)가 지금 구간이 아닌 다른 구간 위에 있으면 그 구간으로 옮겨요
+// (출발역이 아닌 곳에서 3D 안내를 켰거나, 걷는 길을 지나쳐 바로 역에 들어간 경우에도 끝까지 안내가 이어지게)
+function legOff(l, p) {
+  let best = Infinity; const c = l.coords, k = Math.cos(rad(p[1]));
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = c[i][1] - p[1], dx = (c[i + 1][0] - c[i][0]) * k, dy = c[i + 1][1] - c[i][1];
+    const L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy) * 111320);
+  }
+  return c.length === 1 ? dist(c[0], p) : best;
+}
+function autoLeg() {
+  if (!trip || !gps) return;
+  const cur = legOff(trip.legs[jLeg], gps);
+  if (cur < 40) return;
+  let best = -1, bd = Infinity;
+  trip.legs.forEach((l, k) => { if (k === jLeg) return; const d = legOff(l, gps) + (k < jLeg ? 30 : 0); if (d < bd) { bd = d; best = k; } });   // 지나온 구간은 조금 덜 고르게
+  if (best >= 0 && bd < 45 && bd < cur * 0.5) { setLeg(best, 'init'); toast(trip.legs[best].walk ? '👟 걸어가는 구간으로 맞췄어요' : `${trip.legs[best].name} 타는 구간으로 맞췄어요`, 2500); }
 }
 const stopsLeft = () => legStops ? legStops.filter((s, i) => i > 0 && s.along > along + 25).length : 0;
 function legCheck(force) {   // 구간 끝에 왔으면 다음 구간으로 (실제로 이동 중이거나 미리 보기일 때만)
@@ -1640,11 +1875,17 @@ function legCheck(force) {   // 구간 끝에 왔으면 다음 구간으로 (실
   navigator.vibrate?.([120, 80, 120]);
   setLeg(jLeg + 1, 'auto');
 }
-function railByTime() {   // 지하철은 땅속이라 GPS가 잘 안 잡혀요 → 시간표대로 지금쯤 어디인지 (늦게 가지 않게만)
-  const l = route.leg, s = new Date(l.start), e = new Date(l.end), now = Date.now();
-  if (now < s - 600e3 || now > +e + 1200e3) return;
-  const f = Math.max(0, Math.min(1, (now - s) / (e - s))), want = route.total * f;
-  if (want > along + 30) { along = want; hero.pos = pointAt(along); }
+let rideV = 0;
+function timeAlong() {   // 지하철은 땅속이라 GPS가 잘 안 잡혀요 → 시간표대로 지금쯤 어디인지 (중간 역 도착 시각이 있으면 역 사이를 이어서)
+  const l = route?.leg; if (!l?.rail || !legStops) return null;
+  const now = Date.now(), s = +new Date(l.start), e = +new Date(l.end);
+  if (now < s - 600e3 || now > e + 1200e3) return null;
+  const pts = legStops.map((st, i) => ({ t: i === 0 ? s : i === legStops.length - 1 ? e : +new Date(st.t || 0), a: st.along })).filter(p => p.t > 0);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i], q = pts[i + 1];
+    if (now <= q.t) { if (now <= p.t) return p.a; const f = (now - p.t) / Math.max(1, q.t - p.t); return p.a + (q.a - p.a) * f; }
+  }
+  return route.total;
 }
 function rideUI() {
   const el = $('ride');
@@ -1671,6 +1912,7 @@ function stopMarks3d() {   // 3D 지도: 탈 곳·내릴 곳 표 (걷는 중이�
   if (!map || !r || r.walk) { mk.stA3?.remove(); mk.stB3?.remove(); return; }
   const ic = r.rail ? TICON.rail : TICON.bus;
   for (const [k, ll, txt] of [['stA3', r.coords[0], r.name + ' 타는 곳'], ['stB3', r.coords[r.coords.length - 1], r.to + ' 내리는 곳']]) {
+    if (k === 'stA3' && !l.walk) { mk.stA3?.remove(); continue; }   // 이미 탔으면 타는 곳 표는 빼요 (뒤에 있는데 앞에 떠 보였어요)
     mk[k] ||= new maplibregl.Marker({ element: div('stop3'), anchor: 'bottom', offset: [0, -4] });
     const el = mk[k].getElement(); el.style.setProperty('--c', r.color); el.innerHTML = `<b>${ic}</b>${esc(txt)}`;
     mk[k].setLngLat(ll); if (!mk[k]._map) mk[k].addTo(map);
